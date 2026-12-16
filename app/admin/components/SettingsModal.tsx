@@ -381,7 +381,7 @@ function SettingsModalInner({ aiModel, onAiModelChange, onClose, onSave, onOpenM
   const [ttsProvider, setTtsProvider] = useState<string>('browser');
   const [ttsModel, setTtsModel] = useState<string>('');
   const [ttsVoice, setTtsVoice] = useState<string>('');
-  // 타임스탬프(자막 동기) provider — '' = 자동(Whisper 우선) / 'openai'(Whisper) / 'gemini'. 키 게이팅.
+  // Who times the words of a recording — '' = auto (Gemini when its key is there) / 'local' (the signal alone) / 'gemini' (Transcribe) / 'openai' (Whisper). Gated by key.
   const [ttsAlignProvider, setTtsAlignProvider] = useState<string>('');
   const [hasOpenaiKey, setHasOpenaiKey] = useState(false);
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
@@ -1971,14 +1971,16 @@ function SettingsModalInner({ aiModel, onAiModelChange, onClose, onSave, onOpenM
                           </Field>
                           <Field label={t('settings_modal.tts_align_label')} help={t('settings_modal.tts_align_help')}>
                             <SegButtons<string>
-                              value={ttsAlignProvider === 'local' || ttsAlignProvider === 'openai' ? ttsAlignProvider : 'auto'}
+                              value={['local', 'gemini', 'openai'].includes(ttsAlignProvider) ? ttsAlignProvider : 'auto'}
                               onChange={(p) => {
                                 if (p === 'openai' && !hasOpenaiKey) return;
+                                if (p === 'gemini' && !hasGeminiKey) return;
                                 setTtsAlignProvider(p === 'auto' ? '' : p);
                               }}
                               options={[
                                 { value: 'auto', label: t('settings_modal.tts_align_auto') },
                                 { value: 'local', label: t('settings_modal.tts_align_local') },
+                                { value: 'gemini', label: 'Gemini (Transcribe)', disabled: !hasGeminiKey, title: hasGeminiKey ? undefined : t('settings_modal.tts_key_required_suffix') },
                                 { value: 'openai', label: 'OpenAI (Whisper)', disabled: !hasOpenaiKey, title: hasOpenaiKey ? undefined : t('settings_modal.tts_key_required_suffix') },
                               ]}
                             />

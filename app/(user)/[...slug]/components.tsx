@@ -2483,8 +2483,8 @@ function ListeningComp({ title, audioUrl, image, script, questions, browserTts, 
                 {lrc ? lrc.map((ln, i) => {
                   // 현재 재생 줄 = 연한 박스 + 진한 fill 이 왼→오로 **한 줄 연속 sweep**.
                   // fill 위치 = 단어 타이밍으로 계산(말하는 단어까지 글자 비례로 차오름) → 끊김 없이
-                  // 부드럽되 단어 정확. 단어 탭 = 그 단어부터 재생. (사이드카 = Whisper 정렬일 때만 생성 — 정밀.
-                  //  Gemini 는 단어 정렬 불안정이라 사이드카 없이 글자수 추정 fallback 으로 감.)
+                  // 부드럽되 단어 정확. 단어 탭 = 그 단어부터 재생. (The sidecar holds the word times the
+                  //  server measured when the audio was made; without one they are guessed from letter counts.)
                   // 가이드 안내문(예: "Questions 31 through 33 refer to...") = 음소거 표시(하이라이트·fill 제외).
                   const guide = guideLineTexts.has(lcNorm(ln.text));
                   if (guide) return (

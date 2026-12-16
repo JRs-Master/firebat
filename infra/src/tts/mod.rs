@@ -21,6 +21,9 @@ const GEMINI_TTS_RETIRED: [&str; 3] = [
     "gemini-2.5-pro-preview-tts",
 ];
 
+/// The model that says when each word is spoken.
+const GEMINI_TRANSCRIBE: &str = "gemini-transcribe-1";
+
 pub struct TtsAdapter {
     vault: Arc<dyn IVaultPort>,
     client: reqwest::Client,
@@ -402,9 +405,8 @@ impl TtsAdapter {
         })
     }
 
-    /// LRC 정렬 — 합성된 오디오를 STT(타임스탬프)로 전사 → 단어별 시각 → 스크립트 줄에 매핑.
-    /// best-effort: STT 키 없음/실패 시 빈 Vec (컴포넌트가 글자수 비례 추정으로 fallback).
-    /// provider 선택 = Whisper(OpenAI, 단어 정밀) 우선 → 없으면 Gemini STT. TTS provider 와 독립.
+    /// When each word of the script is spoken. Best effort: an empty result leaves the player to
+    /// estimate from text length.
     async fn align(&self, audio: &[u8], content_type: &str, req: &TtsRequest) -> Vec<TtsLine> {
         // 스크립트를 줄(turn) 단위로 — "Name: utterance" 면 speaker/utterance 분리.
         let parsed: Vec<(Option<String>, String)> = req
@@ -428,73 +430,60 @@ impl TtsAdapter {
         if parsed.is_empty() {
             return Vec::new();
         }
-        // 정렬 provider 설정(system:tts:align_provider): ''/auto = 신호정렬 우선 / 'local' = 신호·추정만
-        // (STT 0) / 'openai' = Whisper 강제(단어 단위 실측). Gemini 는 UI 제거(정렬 불안정 2.7s) — 옛 값이
-        // 저장돼 있어도 auto 처럼 동작.
+        // Who listens for the word times (`system:tts:align_provider`): empty = auto, Gemini when it has
+        // a key; 'gemini' / 'openai' = that one; 'local' = nobody, the signal alone.
         let provider = self
             .first_secret(&["system:tts:align_provider"])
             .unwrap_or_default();
-        // OpenAI(Whisper) 강제 — 신호정렬 건너뛰고 단어 단위 실측(WAV·mp3 공통). 키 없으면 빈 → 컴포넌트 추정.
-        if provider == "openai" {
-            let words = self.transcribe_words(audio, content_type).await;
-            return map_words_to_lines(&parsed, &words, audio, content_type);
+        let heard = match provider.as_str() {
+            "local" => None,
+            "openai" => Some(self.whisper_words(audio, content_type).await),
+            _ if self.first_secret(&["system:gemini:api-key", "GEMINI_API_KEY"]).is_none() => None,
+            _ => Some(self.gemini_words(audio, content_type).await),
+        };
+        match heard {
+            Some(Ok(words)) => {
+                let total = wav_duration_secs(audio, content_type);
+                if let Some(mut lines) = words_onto_script(&parsed, &words, total) {
+                    if let Some(sound) = listen(audio, content_type) {
+                        settle_on_pauses(&mut lines, &sound);
+                    }
+                    return lines;
+                }
+                tracing::warn!(target: "tts", heard = words.len(), "the transcript does not follow the script; timing words from the signal");
+            }
+            Some(Err(e)) => {
+                tracing::warn!(target: "tts", error = %e, "word times unavailable; timing words from the signal");
+            }
+            None => {}
         }
-        // 1순위 = 순수 신호 정렬(STT·API 0): WAV 에너지로 문장 쉼 검출 → 문장 앵커(실측 발화 재개 지점) +
-        // 문장 안 음절가중 단어 분배. 측정(자연 오디오 문장-시작 MAE): 검출앵커≈정확 / char 0.30s /
-        // gemini-forced 0.48s / open 2.18s. 우리 LC 오디오(TTS WAV)의 정답.
+        // The signal alone: a pause says where a line starts (within 0.1 s), while the words inside a
+        // line are shared out by syllables — about half of those are off by more than 0.3 s (2026-12-17,
+        // 241 words). It reads WAV only.
         if let Some(lines) = signal_align(audio, content_type, &parsed) {
             return lines;
         }
-        // 비-WAV(mp3) 등: 'local' 이면 추정(STT 0, 빈 Vec) / auto 면 Whisper(OpenAI 키 있을 때).
-        if provider == "local" {
-            return Vec::new();
-        }
-        let words = self.transcribe_words(audio, content_type).await;
-        map_words_to_lines(&parsed, &words, audio, content_type)
-    }
-
-    /// 단어별 타임스탬프 전사 — 설정 `system:tts:align_provider`(openai/gemini/빈=auto) 따름.
-    /// auto = Whisper(OpenAI, 정밀) 우선 → 없으면 Gemini. 명시 provider 면 그것만(키 없으면 빈→fallback).
-    async fn transcribe_words(&self, audio: &[u8], content_type: &str) -> Vec<TtsWord> {
-        let pref = self
-            .first_secret(&["system:tts:align_provider"])
-            .unwrap_or_default();
-        let has_openai = self
-            .first_secret(&["system:openai:api-key", "OPENAI_API_KEY"])
-            .is_some();
-        let has_gemini = self
-            .first_secret(&["system:gemini:api-key", "GEMINI_API_KEY"])
-            .is_some();
-        if pref == "openai" {
-            if has_openai {
-                if let Ok(w) = self.whisper_words(audio, content_type).await {
-                    return w;
-                }
-            }
-            return Vec::new();
-        }
-        if pref == "gemini" {
-            if has_gemini {
-                if let Ok(w) = self.gemini_words(audio, content_type).await {
-                    return w;
-                }
-            }
-            return Vec::new();
-        }
-        // auto — Whisper(OpenAI, word 타임스탬프 전용 설계)만. Gemini 는 단어 정렬이 불안정해 auto 폴백에서 제외.
-        // 실측(같은 39.76초 wav, 스크립트·길이까지 준 forced-align 2회): 단어별 start MAE 2.7초 + 뒤로 갈수록
-        // 드리프트(마지막 단어 35.5초 vs 실제 발화 끝 39.3초) = 개수·끝점만 맞고 중간 위치는 추측. → OpenAI 키
-        // 없으면 빈 Vec → 컴포넌트가 실제 길이 기반 글자수 추정(결정적, 끝점 정확, 드리프트 0).
-        // (Gemini 정렬을 굳이 쓰려면 system:tts:align_provider='gemini' 명시 = 짧은 오디오 opt-in.)
-        let _ = has_gemini;
-        if has_openai {
-            if let Ok(w) = self.whisper_words(audio, content_type).await {
-                if !w.is_empty() {
-                    return w;
-                }
+        // mp3 on auto — OpenAI made the sound, so its key is there.
+        if provider.is_empty() || provider == "auto" {
+            if let Ok(words) = self.whisper_words(audio, content_type).await {
+                return words_onto_script(&parsed, &words, None).unwrap_or_default();
             }
         }
         Vec::new()
+    }
+
+    /// `align` for a piece that starts `offset` seconds into the whole.
+    async fn align_at(&self, offset: f64, audio: Vec<u8>, content_type: String, req: TtsRequest) -> Vec<TtsLine> {
+        let mut lines = self.align(&audio, &content_type, &req).await;
+        for line in lines.iter_mut() {
+            line.start += offset;
+            line.end += offset;
+            for w in line.words.iter_mut() {
+                w.start += offset;
+                w.end += offset;
+            }
+        }
+        lines
     }
 
     /// OpenAI Whisper — `/v1/audio/transcriptions` verbose_json + word 타임스탬프(정밀).
@@ -541,52 +530,62 @@ impl TtsAdapter {
             .unwrap_or_default())
     }
 
-    /// Gemini STT — generateContent 에 오디오 + "단어별 타임스탬프 JSON" 요청(덜 정밀, fallback).
+    /// Word times from Gemini's transcription model. It answers with a time for every word it hears, to
+    /// 0.04 s, mixed Korean and English included; the speech models give none (2026-12-17). Asking a
+    /// general model to write the times down, as this once did, drifted by seconds.
     async fn gemini_words(&self, audio: &[u8], content_type: &str) -> InfraResult<Vec<TtsWord>> {
         let key = self
             .first_secret(&["system:gemini:api-key", "GEMINI_API_KEY"])
             .ok_or("Gemini 키 없음")?;
-        let b64 = base64::engine::general_purpose::STANDARD.encode(audio);
-        let body = serde_json::json!({
-            "contents": [{ "parts": [
-                { "inlineData": { "mimeType": content_type, "data": b64 } },
-                { "text": "Transcribe this audio. Output ONLY a JSON array of every spoken word in order with timings in seconds: [{\"word\":\"...\",\"start\":0.0,\"end\":0.0}]. No markdown, no commentary." }
-            ]}],
-            "generationConfig": { "responseModalities": ["TEXT"], "responseMimeType": "application/json" }
-        });
-        // STT 모델 = gemini-3.5-flash. 실측(40초 wav, 여러 회): 24kHz서 6/7 회 39~40초로 정확 + flash 라
-        // pro 대비 ~10배 쌈(₩3/오디오, 1회+캐시). 가끔 32~36 으로 튀나 양방향 sanity gate(0.85~1.15배 벗어나면
-        // 버리고 추정 fallback)가 잡음. (pro/pro-latest 는 항상 정확하나 오버킬, 3.1-pro=404, flash-lite=엉터리.)
-        let url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent";
+        // Written out by hand: through a JSON value, a long recording would sit in memory three times.
+        let mut body = String::with_capacity(audio.len() / 3 * 4 + 256);
+        body.push_str(r#"{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":""#);
+        body.push_str(if content_type.contains("wav") { "audio/wav" } else { "audio/mpeg" });
+        body.push_str(r#"","data":""#);
+        base64::engine::general_purpose::STANDARD.encode_string(audio, &mut body);
+        body.push_str(
+            r#""}}]}],"generationConfig":{"audioTranscriptionConfig":{"wordTimestamp":true}}}"#,
+        );
         let resp = self
             .client
-            .post(url)
+            .post(format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TRANSCRIBE}:generateContent"
+            ))
             .header("x-goog-api-key", &key)
             .header("Content-Type", "application/json")
-            .json(&body)
+            .timeout(std::time::Duration::from_secs(90)) // four minutes of sound took four seconds
+            .body(body)
             .send()
             .await
             .map_err(|e| format!("gemini STT 요청: {e}"))?;
         if !resp.status().is_success() {
-            return Err(format!("gemini STT {}", resp.status()));
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("gemini STT {status}: {}", text.chars().take(160).collect::<String>()));
         }
         let json: serde_json::Value = resp.json().await.map_err(|e| format!("gemini STT 파싱: {e}"))?;
-        let text = json["candidates"][0]["content"]["parts"][0]["text"]
-            .as_str()
-            .unwrap_or("[]");
-        let arr: Vec<serde_json::Value> = serde_json::from_str(text).unwrap_or_default();
-        Ok(arr
-            .iter()
-            .filter_map(|w| {
-                Some(TtsWord {
-                    word: w.get("word")?.as_str()?.trim().to_string(),
-                    start: w.get("start")?.as_f64()?,
-                    end: w.get("end").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                })
-            })
-            .filter(|w| !w.word.is_empty())
-            .collect())
+        Ok(transcribed_words(&json))
     }
+}
+
+/// The timed words of a Gemini transcription, in order. A long recording comes back in many parts.
+fn transcribed_words(json: &serde_json::Value) -> Vec<TtsWord> {
+    // "12.480s". A time that is left out is zero — the sound starts on that word.
+    let secs = |v: &serde_json::Value| -> f64 {
+        v.as_str().and_then(|t| t.trim_end_matches('s').parse().ok()).unwrap_or(0.0)
+    };
+    json["candidates"][0]["content"]["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["audioTranscription"]["words"].as_array())
+        .flatten()
+        .filter_map(|w| {
+            let word = w["word"].as_str()?.trim().to_string();
+            let start = secs(&w["startOffset"]);
+            (!word.is_empty()).then(|| TtsWord { word, start, end: secs(&w["endOffset"]).max(start) })
+        })
+        .collect()
 }
 
 /// "(A)" → "A. " at line starts (optionally after a "Speaker:" prefix) — see the call site in
@@ -671,7 +670,7 @@ impl ITtsPort for TtsAdapter {
         if req.provider == "gemini" && segments.len() > 1 && segments.iter().any(|s| s.1 > 0.0) {
             let mut combined: Vec<u8> = Vec::new();
             let mut rate = 24000u32;
-            let mut lines: Vec<TtsLine> = Vec::new();
+            let mut waiting = Vec::new();
             let mut offset = 0.0f64;
             for (seg_text, pause_after) in &segments {
                 if !seg_text.trim().is_empty() {
@@ -687,16 +686,9 @@ impl ITtsPort for TtsAdapter {
                     if let Some((pcm, r)) = wav_pcm(&seg.audio) {
                         rate = r;
                         if req.align {
-                            // 세그먼트별 정렬(깨끗한 오디오 — 큰 무음이 signal_align 을 교란 안 함) 후 offset.
-                            for mut ln in self.align(&seg.audio, &seg.content_type, &sub).await {
-                                ln.start += offset;
-                                ln.end += offset;
-                                for w in ln.words.iter_mut() {
-                                    w.start += offset;
-                                    w.end += offset;
-                                }
-                                lines.push(ln);
-                            }
+                            // Each segment on its own — the long silences between them would mislead
+                            // the signal.
+                            waiting.push(self.align_at(offset, seg.audio, seg.content_type, sub));
                         }
                         offset += pcm.len() as f64 / (rate as f64 * 2.0); // mono 16bit
                         combined.extend_from_slice(&pcm);
@@ -707,11 +699,13 @@ impl ITtsPort for TtsAdapter {
                     offset += *pause_after;
                 }
             }
+            use futures_util::StreamExt;
+            let lines: Vec<Vec<TtsLine>> = futures_util::stream::iter(waiting).buffered(6).collect().await;
             return Ok(TtsResult {
                 audio: pcm_to_wav(&combined, rate, 1, 16),
                 content_type: "audio/wav".to_string(),
                 ext: "wav".to_string(),
-                lines,
+                lines: lines.into_iter().flatten().collect(),
             });
         }
         // pause 없음 또는 openai(mp3 — 무음 PCM 삽입 불가) — 마커 제거(낭독 방지) 후 단일 합성.
@@ -761,7 +755,8 @@ fn syllables(word: &str) -> usize {
     // The old alphabetic-only filter collapsed number/time/price tokens to weight 1, so the
     // fill rushed past exactly the tokens LC scripts are dense with (times, prices, dates).
     // First-order: ≈1 spoken syllable per digit.
-    let digits = word.chars().filter(|c| c.is_ascii_digit()).count();
+    // A Hangul letter is a syllable; left out, every Korean word weighed the same, long or short.
+    let digits = word.chars().filter(|c| c.is_ascii_digit() || ('가'..='힣').contains(c)).count();
     let w: String = word.to_lowercase().chars().filter(|c| c.is_ascii_alphabetic()).collect();
     if w.is_empty() {
         return digits.max(1);
@@ -1024,15 +1019,18 @@ fn coarse_to_fine_lines(
     (st, en)
 }
 
-/// 순수 신호 정렬 (STT·API 0) — WAV 에너지에서 문장 쉼을 검출해 문장 앵커(실측 발화 재개 지점)를 잡고,
-/// 문장 안은 음절가중으로 단어를 분배(노래방 fill). 우리 LC 오디오(TTS 생성 WAV)의 정답 — 측정상 문장 경계
-/// 검출은 깨끗(top N-1 긴 쉼, 6/6)하고 char 추정보다 정확하며, 단어는 연결발화라 무음 분리가 불가(4/7)해서
-/// 음절 분배가 정공. WAV·16bit 아니면(mp3 등) None → 상위에서 Whisper/추정 폴백.
-fn signal_align(
-    audio: &[u8],
-    content_type: &str,
-    parsed: &[(Option<String>, String)],
-) -> Option<Vec<TtsLine>> {
+/// What the waveform alone says: where it is quiet, and where the speech begins and ends (seconds).
+struct Sound {
+    /// Silences between the first and the last sound — (start, end, length, lowest energy).
+    gaps: Vec<(f64, f64, f64, f64)>,
+    onset: f64,
+    offset: f64,
+    /// The energy under which a frame counts as quiet.
+    thr: f64,
+}
+
+/// Reads a 16-bit WAV in 5 ms frames. `None` for anything else.
+fn listen(audio: &[u8], content_type: &str) -> Option<Sound> {
     if !content_type.contains("wav") || audio.len() < 46 || &audio[0..4] != b"RIFF" {
         return None;
     }
@@ -1106,6 +1104,19 @@ fn signal_align(
         .rposition(|&v| v >= thr)
         .map(|p| (p + 1) as f64 * fsec)
         .unwrap_or(total);
+    Some(Sound { gaps, onset: onset0, offset, thr })
+}
+
+/// 순수 신호 정렬 (STT·API 0) — WAV 에너지에서 문장 쉼을 검출해 문장 앵커(실측 발화 재개 지점)를 잡고,
+/// 문장 안은 음절가중으로 단어를 분배(노래방 fill). 우리 LC 오디오(TTS 생성 WAV)의 정답 — 측정상 문장 경계
+/// 검출은 깨끗(top N-1 긴 쉼, 6/6)하고 char 추정보다 정확하며, 단어는 연결발화라 무음 분리가 불가(4/7)해서
+/// 음절 분배가 정공. WAV·16bit 아니면(mp3 등) None → 상위에서 Whisper/추정 폴백.
+fn signal_align(
+    audio: &[u8],
+    content_type: &str,
+    parsed: &[(Option<String>, String)],
+) -> Option<Vec<TtsLine>> {
+    let Sound { gaps, onset: onset0, offset, thr } = listen(audio, content_type)?;
     let nsent = parsed.len();
     // 문장 앵커 = 줄 가중치(음절+문장부호 쉼) 누적 "기대 시각"에 가장 가까운 실제 쉼으로 단조 snap. 부족하면 추정.
     let (starts, ends): (Vec<f64>, Vec<f64>) = if nsent <= 1 {
@@ -1311,45 +1322,221 @@ fn signal_align(
     Some(out)
 }
 
-/// 전사 단어(STT) → 스크립트 줄에 순차 매핑 + 양방향 sanity gate. STT 폴백(Whisper) 경로 전용
-/// (signal_align 은 자체로 줄 생성). 각 줄의 발화 단어 수만큼 전사 단어를 소비. 타임스탬프가 실제 오디오
-/// 길이의 0.85~1.15배 밖이면 엉터리로 보고 빈 Vec(→ 컴포넌트가 글자수 추정 fallback).
-fn map_words_to_lines(
+/// Puts the times of the words a transcriber heard onto the words of the script.
+///
+/// The script stays what it is — only times are taken, so a misheard word never reaches the page. The
+/// two are matched letter by letter, because a transcriber spaces Korean its own way and writes "9:30"
+/// where the script says it in words. A script word it wrote differently takes the time left between
+/// its neighbours. `None` when the two do not read as the same text.
+fn words_onto_script(
     parsed: &[(Option<String>, String)],
-    words: &[TtsWord],
-    audio: &[u8],
-    content_type: &str,
-) -> Vec<TtsLine> {
-    if words.is_empty() {
-        return Vec::new();
+    heard: &[TtsWord],
+    total: Option<f64>,
+) -> Option<Vec<TtsLine>> {
+    fn letters(w: &str) -> Vec<char> {
+        w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
     }
-    let mut idx = 0usize;
-    let mut out: Vec<TtsLine> = Vec::with_capacity(parsed.len());
-    for (speaker, text) in parsed {
-        let n = text.split_whitespace().count().max(1);
-        if idx >= words.len() {
-            break;
+    let words: Vec<&str> = parsed.iter().flat_map(|(_, t)| t.split_whitespace()).collect();
+    // Letters of the script, and where each word's run of them begins.
+    let mut script: Vec<char> = Vec::new();
+    let mut from: Vec<usize> = Vec::with_capacity(words.len() + 1);
+    for w in &words {
+        from.push(script.len());
+        script.extend(letters(w));
+    }
+    from.push(script.len());
+    // Letters that were heard, and the heard word each belongs to.
+    let mut sound: Vec<char> = Vec::new();
+    let mut of: Vec<usize> = Vec::new();
+    let mut span: Vec<(usize, usize)> = Vec::with_capacity(heard.len());
+    for (i, w) in heard.iter().enumerate() {
+        let begin = sound.len();
+        sound.extend(letters(&w.word));
+        of.resize(sound.len(), i);
+        span.push((begin, sound.len()));
+    }
+    let pairs = match_letters(&script, &sound)?;
+
+    // A letter sits at its share of the word it was heard in.
+    let at = |j: usize, edge: usize| -> f64 {
+        let (w, (b, e)) = (&heard[of[j]], span[of[j]]);
+        w.start + (w.end - w.start) * (j + edge - b) as f64 / (e - b) as f64
+    };
+    // First and last heard letter of every script word that was heard as written.
+    let found: Vec<Option<(usize, usize)>> = from
+        .windows(2)
+        .map(|r| {
+            let run = &pairs[r[0]..r[1]];
+            let same = run.iter().filter(|p| p.is_some_and(|(_, same)| same)).count();
+            let mut hit = run.iter().flatten().map(|p| p.0);
+            let first = hit.next()?;
+            (same * 2 >= run.len()).then(|| (first, hit.last().unwrap_or(first)))
+        })
+        .collect();
+    let spoken = from.windows(2).filter(|r| r[1] > r[0]).count();
+    let known = found.iter().flatten().count();
+    if known == 0 || known * 10 < spoken * 6 {
+        return None;
+    }
+    let last = heard.last().map(|w| w.end).unwrap_or(0.0);
+    if total.is_some_and(|t| last > t * 1.15 + 0.5) {
+        return None;
+    }
+
+    // Letters beside a word that no other word claimed belong to it, up to the edge of the heard word.
+    let mut times: Vec<Option<(f64, f64)>> = vec![None; words.len()];
+    let order: Vec<usize> = (0..words.len()).filter(|&i| found[i].is_some()).collect();
+    for (k, &i) in order.iter().enumerate() {
+        let (a, b) = found[i]?;
+        let before = if k > 0 { found[order[k - 1]]?.1 + 1 } else { 0 };
+        let after = match order.get(k + 1) {
+            Some(&n) => found[n]?.0,
+            None => sound.len(),
+        };
+        let a = span[of[a]].0.max(before);
+        let b = span[of[b]].1.min(after).max(a + 1) - 1;
+        times[i] = Some((at(a, 0), at(b, 1)));
+    }
+    // Words that were not heard as written share the time between their neighbours.
+    let mut i = 0;
+    while i < words.len() {
+        if times[i].is_some() {
+            i += 1;
+            continue;
         }
-        let take = n.min(words.len() - idx);
-        let slice = &words[idx..idx + take];
-        idx += take;
-        let start = slice.first().map(|w| w.start).unwrap_or(0.0);
-        let end = slice.last().map(|w| w.end).unwrap_or(start);
+        let end = (i..words.len()).find(|&k| times[k].is_some()).unwrap_or(words.len());
+        let mut begin_at = if i > 0 { times[i - 1]?.1 } else { heard.first()?.start };
+        let end_at = times.get(end).copied().flatten().map_or(last, |t| t.0).max(begin_at);
+        // No room for them: a word that was not heard at all is inside the stretched time of the one
+        // before it, so the two are shared out together.
+        if i > 0 && end_at - begin_at < 0.1 * (end - i) as f64 {
+            i -= 1;
+            begin_at = times[i]?.0;
+        }
+        let weight: f64 = words[i..end].iter().map(|w| word_weight(w)).sum();
+        let mut t = begin_at;
+        for k in i..end {
+            let next = t + (end_at - begin_at) * word_weight(words[k]) / weight;
+            times[k] = Some((t, next));
+            t = next;
+        }
+        i = end;
+    }
+
+    let mut timed = words.iter().zip(times);
+    let mut out: Vec<TtsLine> = Vec::with_capacity(parsed.len());
+    let mut now = 0.0_f64;
+    for (speaker, text) in parsed {
+        let mut line: Vec<TtsWord> = Vec::new();
+        for _ in text.split_whitespace() {
+            let (word, time) = timed.next()?;
+            let (start, end) = time?;
+            let start = start.max(now);
+            let end = end.max(start + 0.02);
+            now = start;
+            line.push(TtsWord { word: word.to_string(), start, end });
+        }
         out.push(TtsLine {
             speaker: speaker.clone(),
             text: text.clone(),
-            start,
-            end,
-            words: slice.to_vec(),
+            start: line.first()?.start,
+            end: line.last()?.end,
+            words: line,
         });
     }
-    if let Some(d) = wav_duration_secs(audio, content_type) {
-        let max_end = out.iter().map(|l| l.end).fold(0.0_f64, f64::max);
-        if d > 0.5 && (max_end > d * 1.15 || max_end < d * 0.85) {
-            return Vec::new();
+    Some(out)
+}
+
+/// Moves the words beside a silence onto it. A transcriber knows which word it heard but is loose about
+/// the moment — up to 0.2 s early after a pause; the waveform has the moment and no words.
+fn settle_on_pauses(lines: &mut [TtsLine], sound: &Sound) {
+    let mut words: Vec<&mut TtsWord> = lines.iter_mut().flat_map(|l| l.words.iter_mut()).collect();
+    let pauses = sound.gaps.iter().filter(|g| g.2 >= 0.12).map(|g| (g.0, g.1));
+    for (quiet, back) in std::iter::once((0.0, sound.onset)).chain(pauses) {
+        // A short quiet can be the closure of a consonant ("book"): the word under way before it is
+        // not waiting for it to end, nor is the word that comes a little after it its first sound.
+        let late = if back - quiet >= 0.2 { 0.15 } else { 0.05 };
+        let near = |w: &TtsWord| w.start > quiet - 0.05 && (-0.3..=late).contains(&(w.start - back));
+        let Some(k) = (0..words.len())
+            .filter(|&k| near(&words[k]))
+            .min_by(|&x, &y| (words[x].start - back).abs().total_cmp(&(words[y].start - back).abs()))
+        else {
+            continue;
+        };
+        words[k].start = back;
+        words[k].end = words[k].end.max(back + 0.02);
+        if k > 0 {
+            let before = &mut words[k - 1];
+            before.end = before.end.min(quiet).max(before.start + 0.02);
         }
     }
-    out
+    for l in lines {
+        if let (Some(first), Some(last)) = (l.words.first(), l.words.last()) {
+            (l.start, l.end) = (first.start, last.end);
+        }
+    }
+}
+
+/// Lines two spellings of one text up, letter against letter: for every letter of `a`, the letter of `b`
+/// beside it and whether they are the same. `None` when there is nothing to compare.
+///
+/// The comparison keeps to a band around the diagonal, so ten minutes of speech costs megabytes, not
+/// hundreds. Where a transcript lost more than the band holds, the match comes out poor and the caller
+/// drops it.
+fn match_letters(a: &[char], b: &[char]) -> Option<Vec<Option<(usize, bool)>>> {
+    const REACH: usize = 400;
+    const WIDTH: usize = REACH * 2 + 1;
+    const LOST: i32 = i32::MIN / 2;
+    let (n, m) = (a.len(), b.len());
+    // Four times as long is another text — and would run off the band.
+    if n == 0 || m == 0 || n > m * 4 || m > n * 4 {
+        return None;
+    }
+    // Letters that agree count for more beside others that do: alone, the "t" of "at" sits as well on
+    // the "t" of "thirty" two words on.
+    let same = |i: usize, j: usize| i < n && j < m && a[i] == b[j];
+    let beside = |i: usize, j: usize| -> i32 {
+        if !same(i, j) {
+            return -1;
+        }
+        2 + i32::from(i > 0 && j > 0 && same(i - 1, j - 1)) + i32::from(same(i + 1, j + 1))
+    };
+    let low = |i: usize| (i * m / n).saturating_sub(REACH);
+    let high = |i: usize| (i * m / n + REACH).min(m);
+    // 0 = side by side, 1 = a letter of `a` alone, 2 = a letter of `b` alone.
+    let mut step = vec![2u8; (n + 1) * WIDTH];
+    let mut prev = vec![LOST; WIDTH];
+    for j in low(0)..=high(0) {
+        prev[j - low(0)] = -(j as i32);
+    }
+    for i in 1..=n {
+        let (lo, plo, phi) = (low(i), low(i - 1), high(i - 1));
+        let above = |j: usize| if j >= plo && j <= phi { prev[j - plo] } else { LOST };
+        let mut row = vec![LOST; WIDTH];
+        for j in lo..=high(i) {
+            let side = if j > 0 { above(j - 1) + beside(i - 1, j - 1) } else { LOST };
+            let alone = above(j) - 1;
+            let skip = if j > lo { row[j - lo - 1] - 1 } else { LOST };
+            let best = side.max(alone).max(skip);
+            row[j - lo] = best;
+            step[i * WIDTH + j - lo] = if best == side { 0 } else if best == alone { 1 } else { 2 };
+        }
+        prev = row;
+    }
+    let mut out = vec![None; n];
+    let (mut i, mut j) = (n, m);
+    while i > 0 {
+        match step[i * WIDTH + j - low(i)] {
+            0 => {
+                i -= 1;
+                j -= 1;
+                out[i] = Some((j, a[i] == b[j]));
+            }
+            1 => i -= 1,
+            _ => j -= 1,
+        }
+    }
+    Some(out)
 }
 
 /// The model goes in the PATH here, which is the shape this adapter was built against
@@ -2013,6 +2200,194 @@ mod align_tests {
 }
 
 #[cfg(test)]
+mod heard_tests {
+    use super::*;
+
+    fn lines(texts: &[&str]) -> Vec<(Option<String>, String)> {
+        texts.iter().map(|t| (None, t.to_string())).collect()
+    }
+
+    fn heard(words: &[(&str, f64, f64)]) -> Vec<TtsWord> {
+        words.iter().map(|&(w, start, end)| TtsWord { word: w.to_string(), start, end }).collect()
+    }
+
+    /// (word, start, end) of everything that came out, times in hundredths.
+    fn placed(out: &[TtsLine]) -> Vec<(String, i64, i64)> {
+        let t = |x: f64| (x * 100.0).round() as i64;
+        out.iter().flat_map(|l| &l.words).map(|w| (w.word.clone(), t(w.start), t(w.end))).collect()
+    }
+
+    fn row(w: &str, a: i64, b: i64) -> (String, i64, i64) {
+        (w.to_string(), a, b)
+    }
+
+    #[test]
+    fn the_page_keeps_the_script_and_takes_only_the_times() {
+        // "affect" was heard as "effect", and the marks are the script's own.
+        let out = words_onto_script(
+            &lines(&["Does it affect us?", "네, 그렇습니다."]),
+            &heard(&[
+                ("Does", 0.1, 0.3), ("it", 0.3, 0.4), ("effect", 0.4, 0.8), ("us", 0.8, 1.0),
+                ("네", 1.5, 1.7), ("그렇습니다", 1.8, 2.4),
+            ]),
+            Some(2.5),
+        )
+        .unwrap();
+        assert_eq!(placed(&out), [
+            row("Does", 10, 30), row("it", 30, 40), row("affect", 40, 80), row("us?", 80, 100),
+            row("네,", 150, 170), row("그렇습니다.", 180, 240),
+        ]);
+        assert_eq!((out[1].start, out[1].end), (1.5, 2.4));
+        assert_eq!(out[1].text, "네, 그렇습니다.");
+    }
+
+    #[test]
+    fn another_spacing_is_the_same_text() {
+        // Heard as one word, written as three — and the other way round.
+        let out = words_onto_script(
+            &lines(&["할 수 있다 시작합니다"]),
+            &heard(&[("할수있다", 1.0, 2.0), ("시작", 2.2, 2.6), ("합니다", 2.6, 3.2)]),
+            None,
+        )
+        .unwrap();
+        assert_eq!(placed(&out), [
+            row("할", 100, 125), row("수", 125, 150), row("있다", 150, 200), row("시작합니다", 220, 320),
+        ]);
+    }
+
+    #[test]
+    fn a_word_written_another_way_fits_between_its_neighbours() {
+        let out = words_onto_script(
+            &lines(&["The train leaves at 9:30 tomorrow morning"]),
+            &heard(&[
+                ("The", 0.0, 0.1), ("train", 0.1, 0.5), ("leaves", 0.5, 0.9), ("at", 0.9, 1.0),
+                ("nine", 1.1, 1.4), ("thirty", 1.4, 1.8), ("tomorrow", 1.9, 2.4), ("morning", 2.4, 2.9),
+            ]),
+            None,
+        )
+        .unwrap();
+        let got = placed(&out);
+        assert_eq!(got[3], row("at", 90, 100));
+        assert_eq!(got[4], row("9:30", 100, 190));
+        assert_eq!(got[5], row("tomorrow", 190, 240));
+    }
+
+    #[test]
+    fn a_line_the_listener_missed_does_not_move_the_rest() {
+        let out = words_onto_script(
+            &lines(&["one two three four five six", "seven eight", "nine ten eleven twelve"]),
+            &heard(&[
+                ("one", 0.0, 0.2), ("two", 0.2, 0.4), ("three", 0.4, 0.6), ("four", 0.6, 0.8),
+                ("five", 0.8, 1.0), ("six", 1.0, 1.2), ("nine", 2.0, 2.2), ("ten", 2.2, 2.4),
+                ("eleven", 2.4, 2.7), ("twelve", 2.7, 3.0),
+            ]),
+            Some(3.1),
+        )
+        .unwrap();
+        assert_eq!((out[1].start, out[1].end), (1.2, 2.0));
+        assert_eq!(out[2].start, 2.0);
+    }
+
+    #[test]
+    fn a_word_dropped_whole_is_found_inside_the_one_before() {
+        // The listener gave "정리하겠습니다" the time of the two words it skipped.
+        let out = words_onto_script(
+            &lines(&["정리하겠습니다. 끊어 읽으면, 일이 점점 더 모듈화"]),
+            &heard(&[
+                ("정리하겠습니다.", 0.3, 2.7), ("일이", 2.7, 3.4), ("점점", 3.4, 4.0), ("더", 4.0, 4.3),
+                ("모듈화", 4.3, 5.1),
+            ]),
+            None,
+        )
+        .unwrap();
+        assert_eq!(placed(&out)[..4], [
+            row("정리하겠습니다.", 30, 170), row("끊어", 170, 210), row("읽으면,", 210, 270), row("일이", 270, 340),
+        ]);
+    }
+
+    #[test]
+    fn a_word_after_a_silence_starts_when_the_sound_does() {
+        let mut out = words_onto_script(
+            &lines(&["A. The woman sits", "B. The man"]),
+            &heard(&[
+                ("A", 0.2, 0.9), ("The", 0.9, 1.3), ("woman", 1.3, 1.7), ("sits", 1.7, 3.2),
+                ("B", 3.2, 3.6), ("The", 4.1, 4.3), ("man", 4.3, 4.8),
+            ]),
+            None,
+        )
+        .unwrap();
+        let gap = |a: f64, b: f64| (a, b, b - a, 0.0);
+        settle_on_pauses(&mut out, &Sound {
+            // The last is the closure of a consonant inside a word, not a pause.
+            gaps: vec![gap(0.5, 1.0), gap(2.1, 3.3), gap(3.6, 4.0), gap(4.40, 4.45)],
+            onset: 0.3,
+            offset: 4.8,
+            thr: 1.0,
+        });
+        assert_eq!(placed(&out), [
+            row("A.", 30, 50), row("The", 100, 130), row("woman", 130, 170), row("sits", 170, 210),
+            row("B.", 330, 360), row("The", 400, 430), row("man", 430, 480),
+        ]);
+        assert_eq!((out[0].start, out[0].end, out[1].start), (0.3, 2.1, 3.3));
+    }
+
+    #[test]
+    fn a_consonant_closing_is_not_a_pause() {
+        let gap = |a: f64, b: f64| (a, b, b - a, 0.0);
+        let mut out = words_onto_script(
+            &lines(&["test book now"]),
+            &heard(&[("test", 2.5, 2.88), ("book", 2.88, 3.2), ("now", 3.2, 3.6)]),
+            None,
+        )
+        .unwrap();
+        settle_on_pauses(&mut out, &Sound { gaps: vec![gap(2.96, 3.09)], onset: 2.5, offset: 3.6, thr: 1.0 });
+        assert_eq!(placed(&out), [row("test", 250, 288), row("book", 288, 320), row("now", 320, 360)]);
+    }
+
+    #[test]
+    fn another_text_is_refused() {
+        let words = heard(&[("completely", 0.0, 0.5), ("different", 0.5, 1.0), ("subject", 1.0, 1.5)]);
+        assert!(words_onto_script(&lines(&["오늘 날씨가 참 좋습니다"]), &words, None).is_none());
+        assert!(words_onto_script(&lines(&["hi"]), &words, None).is_none());
+        assert!(words_onto_script(&lines(&["hi"]), &[], None).is_none());
+        // Right words, but times past the end of the sound.
+        assert!(words_onto_script(&lines(&["completely different subject"]), &words, Some(0.5)).is_none());
+    }
+
+    #[test]
+    fn ten_minutes_of_speech_stays_in_step() {
+        // Every ninth word is misheard and one in fifty is lost.
+        let script: Vec<String> = (0..1500).map(|i| format!("word{}x", i * 7919 % 4999)).collect();
+        let words: Vec<TtsWord> = script
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i % 50 != 7)
+            .map(|(i, w)| TtsWord {
+                word: if i % 9 == 4 { "mumble".to_string() } else { w.clone() },
+                start: i as f64 * 0.4,
+                end: i as f64 * 0.4 + 0.3,
+            })
+            .collect();
+        let out = words_onto_script(&lines(&[&script.join(" ")]), &words, Some(600.0)).unwrap();
+        for (i, w) in out[0].words.iter().enumerate() {
+            assert!((w.start - i as f64 * 0.4).abs() < 0.45, "{i} {w:?}");
+        }
+    }
+
+    #[test]
+    fn the_transcript_is_read_across_its_parts() {
+        let json = serde_json::json!({ "candidates": [{ "content": { "parts": [
+            { "audioTranscription": { "words": [{ "word": "안녕", "endOffset": "0.480s" }] } },
+            { "text": "no words here" },
+            { "audioTranscription": { "words": [{ "word": " hello ", "startOffset": "1.040s", "endOffset": "1.5s" }] } },
+        ] } }] });
+        let got: Vec<_> = transcribed_words(&json).into_iter().map(|w| (w.word, w.start, w.end)).collect();
+        assert_eq!(got, [("안녕".to_string(), 0.0, 0.48), ("hello".to_string(), 1.04, 1.5)]);
+        assert!(transcribed_words(&serde_json::json!({ "promptFeedback": {} })).is_empty());
+    }
+}
+
+#[cfg(test)]
 mod weight_tests {
     use super::{is_function_word, syllables, word_weight};
 
@@ -2033,6 +2408,13 @@ mod weight_tests {
         assert_eq!(syllables("HTML"), 4); // 4 letters, no vowels → spelled
         assert_eq!(syllables("NASA"), 2); // 4 letters WITH vowels → spoken as a word
         assert_eq!(syllables("B2B"), 3); // bee-to-bee: 2 letters + 1 digit
+    }
+
+    #[test]
+    fn hangul_speaks_letter_by_letter() {
+        assert_eq!(syllables("네,"), 1);
+        assert_eq!(syllables("그렇습니다."), 5);
+        assert_eq!(syllables("CEO가"), 4);
     }
 
     #[test]
