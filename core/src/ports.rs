@@ -3397,7 +3397,7 @@ pub trait IMediaPort: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct TtsRequest {
     pub provider: String, // "openai" | "gemini"
-    pub model: String,    // gpt-4o-mini-tts / gemini-3.1-flash-tts-preview
+    pub model: String,    // gpt-4o-mini-tts / gemini-3.8-flash-tts
     /// 대사 텍스트. 멀티스피커면 "Name: ..." 줄 형식(speakers 의 speaker 와 매칭).
     pub text: String,
     /// 단일 화자 보이스(speakers 비었을 때). openai: alloy.. / gemini: Kore..

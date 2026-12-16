@@ -478,7 +478,7 @@ impl MediaService for MediaServiceImpl {
             .tts
             .as_ref()
             .ok_or_else(|| TonicStatus::unavailable("TTS 어댑터 미구성"))?;
-        // generate-once 캐시 — 같은 (provider, voice) 샘플은 파일 1개 재사용 → 재생 즉시(딜레이 0).
+        // generate-once 캐시 — 같은 (provider, model, voice) 샘플은 파일 1개 재사용 → 재생 즉시(딜레이 0).
         // 서버 리셋 시 _tts-samples 디렉토리 통째 소멸(찌꺼기 자동 정리). 30일 cleanup 은 subdir 제외라 유지.
         let provider = args.provider.clone();
         let ext = if provider == "openai" { "mp3" } else { "wav" };
@@ -489,7 +489,9 @@ impl MediaService for MediaServiceImpl {
             .filter(|c| c.is_alphanumeric())
             .collect();
         let voice_key = if safe_voice.is_empty() { "default".to_string() } else { safe_voice };
-        let name = format!("sample-{provider}-{voice_key}.{ext}");
+        // The model is in the name so that "listen" after a model change plays the new model.
+        let model_key: String = args.model.chars().filter(|c| c.is_alphanumeric()).collect();
+        let name = format!("sample-{provider}-{model_key}-{voice_key}.{ext}");
         let conv = "_tts-samples";
         // 1. 파일 체크 — 있으면 그 URL(합성·API 콜 0).
         if let Ok(Some(url)) = self.manager.conv_attachment_url(conv, &name).await {

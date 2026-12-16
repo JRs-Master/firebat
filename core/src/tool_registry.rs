@@ -138,17 +138,17 @@ fn register_tts_tool(tools: &Arc<ToolManager>, h: &CoreToolHandlers) {
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
-                "script": {"type": "string", "description": "Spoken text. Multi-speaker dialogue = one 'Name: line' per line (names match speakers[].name). Inline tags in square brackets change delivery for what follows them — [whispers], [shouting], [excited], [tired], [sarcastic], [laughs], [sighs], [gasp], and pace ones like [very fast] / [very slow]; there is no fixed list, so try what you mean. Put them where the change starts, and use ENGLISH tags even when the script is not in English. A tag is the lever for a change that happens INSIDE one line; direction.performance is for how the whole take sounds."},
+                "script": {"type": "string", "description": "Spoken text. Multi-speaker dialogue = one 'Name: line' per line (names match speakers[].name). Inline tags in angle brackets, always in ENGLISH even when the script is not, act where they stand. Sounds and breaks: <laugh>, <sigh>, <gasp>, <breath>, <throat-clearing>, <whispers>, <short pause>, <long pause>. A way of speaking, in your own words — <excited>, <sarcastic>, <very fast> — holds for the words after it to the end of that line. A tag is the lever for a change that happens INSIDE the script; direction.performance is for how the whole take sounds."},
                 "speakers": {
                     "type": "array",
-                    "description": "Dialogue speakers (omit for single-voice monologue). Each = {name, accent?, gender?}.",
+                    "description": "Dialogue speakers (omit for single-voice monologue). Each = {name, performance?, gender?}.",
                     "items": {"type": "object", "properties": {
                         "name": {"type": "string", "description": "Speaker name as written in the script 'Name:' lines."},
                         "performance": {"type": "string", "description": "This speaker's own delivery (e.g. 'British accent', 'speaks quickly'). Added under the shared one."},
                         "gender": {"type": "string", "description": "'male' or 'female' — infer from the dialogue/role; picks a matching voice."}
                     }}
                 },
-                "direction": {"type": "object", "description": "How it is performed. Four named slots, not one blob of prose: the provider reads a document with headings, and a bare instruction written next to the script is read as the script (measured — a narration once spoke its own direction, and a Korean script once came back in English). Give only the slots you mean.", "properties": {"profile": {"type": "string", "description": "Who this voice is — identity, archetype, age, background."}, "scene": {"type": "string", "description": "Where it happens and the vibe of the room."}, "performance": {"type": "string", "description": "How it is delivered: breathing, pace, articulation, accent."}, "context": {"type": "string", "description": "How the performer enters the scene — a starting point, not the script."}}},
+                "direction": {"type": "object", "description": "How it is performed, in four named slots. It travels beside the script, so put every instruction here and only spoken words in `script`. Give only the slots you mean, a phrase or a sentence each: long persona text makes the voice drift.", "properties": {"profile": {"type": "string", "description": "Who this voice is — identity, archetype, age, background."}, "scene": {"type": "string", "description": "Where it happens and the vibe of the room."}, "performance": {"type": "string", "description": "How it is delivered: breathing, pace, articulation, accent."}, "context": {"type": "string", "description": "How the performer enters the scene — a starting point, not the script."}}},
                 "retake": {"type": "boolean", "description": "Synthesize again even though this script was made before, and replace the stored take. The cache answers with the file it already has, so an unusable take — a line read too slowly, a Korean line that came back in English — is permanent for that script until you ask for a new one here. Use it when you are rejecting a take, not by default: a set of clips is only one set because unchanged lines keep their file."},
                 "voice": {"type": "string", "description": "Name the single voice instead of taking the one in settings. Name it whenever a set of clips has to sound like one person: settings can change between two calls and the voice is otherwise not yours to hold. The name goes to the provider as given, and the provider answers if it has no such voice. Ignored when `speakers` is given."}
             },
@@ -256,6 +256,10 @@ fn register_tts_tool(tools: &Arc<ToolManager>, h: &CoreToolHandlers) {
                 let ext = if provider == "openai" { "mp3" } else { "wav" };
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
                 provider.hash(&mut hasher);
+                // The model is part of the voice: the same name in another model is another take on
+                // the person. Without it a set of clips would keep its old files and gain new ones
+                // in a different voice as soon as one line changed. Files already in use stay.
+                model.hash(&mut hasher);
                 script.hash(&mut hasher);
                 for sp in &speakers {
                     sp.speaker.hash(&mut hasher);

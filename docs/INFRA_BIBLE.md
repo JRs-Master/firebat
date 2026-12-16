@@ -230,7 +230,7 @@ CORE_BIBLE 제2장의 26개 포트와 짝을 이루는 infra 어댑터. **운영
 - ⚠️ 옛 `hub_conversations`/`hub_messages` 테이블은 2026-06-29 chat 영속 통합(app.db `conversation_messages` 단일 store, ConversationManager owner-param)으로 **더 이상 안 쓴다**(orphan 데이터, drop 은 안 함) — 인스턴스만 memory.db 유지.
 
 ### 21. TTS Adapter (`infra/src/tts/mod.rs`)
-- `ITtsPort` 구현 (`TtsAdapter`, reqwest) — OpenAI `gpt-4o-mini-tts`(mp3) / Gemini TTS(멀티스피커 base64 PCM→WAV) / 브라우저 위임. conv-scoped 저장 + generate-once 캐시. LC(듣기) 오디오 파이프라인 (2026-06-20).
+- `ITtsPort` 구현 (`TtsAdapter`, reqwest) — OpenAI `gpt-4o-mini-tts`(mp3) / Gemini TTS(`gemini-3.8-flash-tts` — 연출 = `speechMetadata.style` · 두 사람 = 턴마다 파트 하나 · 응답 WAV 의 꼬리 메타데이터를 떼고 저장) / 브라우저 위임. conv-scoped 저장 + generate-once 캐시. LC(듣기) 오디오 파이프라인 (2026-06-20).
 
 ### 22. WS API Adapter (`infra/src/adapters/ws_api.rs`)
 - `IWsApiPort` 구현 (`WsApiAdapter`, tokio-tungstenite + rustls) — WS **스냅샷** 요청/응답 (REST 로 못 부르는 WS 전용 API, 키움 조건검색 ka10171/ka10172).

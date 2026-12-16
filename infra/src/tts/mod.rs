@@ -1,4 +1,4 @@
-//! TtsAdapter — ITtsPort 구현. OpenAI(mp3) / Gemini(base64 PCM→WAV) provider TTS API 호출.
+//! TtsAdapter — ITtsPort 구현. OpenAI(mp3) / Gemini(base64 WAV) provider TTS API 호출.
 //! 키는 Vault(LLM `system:*:api-key` / image `*_API_KEY` 재사용 — 다중 이름 fallback). LC 오디오 생성.
 //! 모델·요청/응답 포맷 = reference_tts_api_integration (2026-06-20 검색·확정).
 
@@ -7,6 +7,19 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use base64::Engine;
 use firebat_core::ports::{ITtsPort, IVaultPort, InfraResult, TtsDirection, TtsLine, TtsRequest, TtsResult, TtsSpeaker, TtsWord};
+
+/// The speech model when the settings name none.
+const GEMINI_TTS_DEFAULT: &str = "gemini-3.8-flash-tts";
+
+/// Speech models Google has retired (2026-12). They took direction inside the prompt; the request
+/// this adapter writes carries it in `speechMetadata`, which they refuse. An install that still has
+/// one of these names stored gets the default instead of an error on every call. Remove the list
+/// once no settings hold them.
+const GEMINI_TTS_RETIRED: [&str; 3] = [
+    "gemini-3.1-flash-tts-preview",
+    "gemini-2.5-flash-preview-tts",
+    "gemini-2.5-pro-preview-tts",
+];
 
 pub struct TtsAdapter {
     vault: Arc<dyn IVaultPort>,
@@ -56,12 +69,15 @@ impl TtsAdapter {
                     "browser".to_string()
                 }
             });
-        let model = self.first_secret(&["system:tts:model"]).unwrap_or_else(|| {
-            match provider.as_str() {
-                "gemini" => "gemini-3.1-flash-tts-preview".to_string(),
-                _ => "gpt-4o-mini-tts".to_string(),
-            }
-        });
+        let model = self
+            .first_secret(&["system:tts:model"])
+            .filter(|m| !GEMINI_TTS_RETIRED.contains(&m.as_str()))
+            .unwrap_or_else(|| {
+                match provider.as_str() {
+                    "gemini" => GEMINI_TTS_DEFAULT.to_string(),
+                    _ => "gpt-4o-mini-tts".to_string(),
+                }
+            });
         (provider, model)
     }
 
@@ -216,51 +232,8 @@ impl TtsAdapter {
         let key = self
             .first_secret(&["system:gemini:api-key", "GEMINI_API_KEY"])
             .ok_or("Gemini API 키 미설정 (설정에서 등록 필요)")?;
-        let mut prompt = String::new();
-        // 억양/스타일 = Gemini 는 per-speaker 스타일 필드 없음 → 프롬프트 텍스트에 자연어로 합성.
-        //
-        // BEFORE the verbatim preamble, never after it. "Read every line verbatim" makes each
-        // following line content, and the style used to sit first among them — so a narration
-        // opened by reading its own direction out loud. Measured 2026-08-30 on a story clip: the
-        // first line's alignment window ran 11.5s for a 15-syllable sentence, which is the spoken
-        // direction sitting inside it. The user heard it before anyone saw it here — a longer
-        // window does not say WHY it is longer.
-        // 연출은 어댑터가 조립한다 — 부르는 쪽은 뜻만 보낸다.
-        prompt.push_str(&director_block(&req.direction, None));
-        // 서문 — 없으면 native 가 긴 비대화 줄(안내문/디렉션)을 드롭한다(실측: 멀티 32s→59s, 단일 7.7s→30s).
-        // 단일·멀티 둘 다 드롭하므로 리스닝(align=긴 스크립트)이면 항상 서문 추가. 짧은 샘플(align=false)은
-        // 스타일 지시와 충돌 피하려 제외. "모든 줄 verbatim 낭독" → 드롭 0 → 줄 수=오디오 일치 →
-        // signal_align 정렬 정확.
-        if req.align {
-            // ⭐ 레퍼런스가 정한 경계다. 벤더 예시는 연출 노트를 위에 두고 낭독할 글을
-            //    `#### TRANSCRIPT` 아래에 둔다 — **헤딩**이라 모델이 경계로 읽는다.
-            //    우리는 그 자리에 산문 한 줄을 지어 넣고 있었다("Read the following aloud,
-            //    every line verbatim:"). 산문은 경계가 아니라 **또 하나의 대사 줄**이라,
-            //    모델이 그걸 읽거나 그대로 따랐다:
-            //      · 2026-08-30 — 내레이션이 자기 연출 지시를 소리 내어 읽었다(순서를 바꿔 덮음)
-            //      · 2026-09-16 — 우리말 대사가 통째로 영어로 나왔다. 영어 문장이 대사 바로
-            //        위에 있었고, 이건 TTS 엔진이 아니라 생성 모델이다
-            //    한 번은 순서로, 한 번은 서문의 언어로 덮으려 했는데 둘 다 증상이었다.
-            //    ⭐ 헤딩은 언어를 안 가린다 — 우리말·영어 분기가 필요 없어진다.
-            // ⚠️ 경계 자체는 뺄 수 없다 — 없으면 native 가 긴 비대화 줄을 통째로 드롭한다
-            //    (실측: 멀티 32s→59s, 단일 7.7s→30s).
-            prompt.push_str("#### TRANSCRIPT\n\n");
-        }
-        let voices: Vec<(String, Option<String>)> = if req.speakers.len() <= 1 {
-            // multiSpeaker 는 정확히 2명 필수(1명이면 400 — 실측). 0~1명 = 단일 voice(1명이면 그 화자 보이스).
-            let v = req.speakers.first().map(|s| s.voice.clone()).filter(|x| !x.is_empty()).unwrap_or_else(|| req.voice.clone());
-            vec![(v, None)]
-        } else {
-            // 화자별 억양 텍스트 지시("X speaks with a Y accent")는 Gemini 안전필터에 PROHIBITED_CONTENT 로
-            // 차단됨(오탐, safetySettings BLOCK_NONE 으로도 override 불가) + 프리빌트 보이스가 안 먹어 효과도
-            // 없음 → 주입 안 함. 억양 다양성은 보이스 선택(성별별 큐레이션)으로.
-            req.speakers
-                .iter()
-                .map(|s| (s.voice.clone(), Some(s.speaker.clone())))
-                .collect()
-        };
-        prompt.push_str(&req.text);
-        let body = tts_body(&prompt, speech_config(&voices));
+        let (parts, speech) = gemini_request(req);
+        let body = tts_body(parts, speech);
         let resp = self
             .client
             .post(tts_url(&req.model))
@@ -285,16 +258,13 @@ impl TtsAdapter {
                 json.to_string().chars().take(300).collect::<String>()
             )
         })?;
-        // 샘플레이트는 블록이 말하면 그것, 아니면 mime 의 rate=("audio/L16;codec=pcm;rate=24000").
-        // 하드코딩 24000 이던 시절엔 모델이 16kHz 를 주면 WAV 가 1.5배 빨라지고 LRC 가 통째로 어긋났다.
-        let (rate, ch) = audio_shape(mime, srate, chans);
-        tracing::info!(target: "tts", mime = %mime, rate = rate, channels = ch,
-                       "Gemini TTS audio block");
-        let pcm = base64::engine::general_purpose::STANDARD
+        let bytes = base64::engine::general_purpose::STANDARD
             .decode(b64)
-            .map_err(|e| format!("Gemini PCM decode: {e}"))?;
+            .map_err(|e| format!("Gemini audio decode: {e}"))?;
+        tracing::info!(target: "tts", mime = %mime, model = %req.model, bytes = bytes.len(),
+                       "Gemini TTS audio block");
         Ok(TtsResult {
-            audio: audio_to_wav(pcm, rate, ch),
+            audio: plain_wav(bytes, mime, srate, chans),
             content_type: "audio/wav".to_string(),
             ext: "wav".to_string(),
             lines: Vec::new(),
@@ -310,60 +280,40 @@ impl TtsAdapter {
         let key = self
             .first_secret(&["system:gemini:api-key", "GEMINI_API_KEY"])
             .ok_or("Gemini API 키 미설정 (설정에서 등록 필요)")?;
-        // 턴 파싱 — "Name: text" → (voice, style, text). 화자 매칭 실패 시 첫 화자 보이스.
-        let turns: Vec<(String, Option<String>, String)> = req
-            .text
-            .lines()
-            .map(|l| l.trim())
-            .filter(|l| !l.is_empty())
-            .map(|l| {
-                if let Some((a, b)) = l.split_once(':') {
-                    let name = a.trim();
-                    if let Some(sp) = req
-                        .speakers
-                        .iter()
-                        .find(|s| s.speaker.eq_ignore_ascii_case(name))
-                    {
-                        return (sp.voice.clone(), sp.performance.clone(), b.trim().to_string());
-                    }
-                }
-                let sp = &req.speakers[0];
-                (sp.voice.clone(), sp.performance.clone(), l.to_string())
+        // Each turn is its own request in its speaker's voice: (voice, [(text, style)]).
+        let turns: Vec<(String, Vec<(String, String)>)> = script_turns(&req.text, &req.speakers)
+            .into_iter()
+            .map(|(i, text)| {
+                let sp = &req.speakers[i];
+                (sp.voice.clone(), styled_runs(&req.direction, Some(sp), &text))
             })
-            .filter(|(_, _, t)| !t.is_empty())
             .collect();
         if turns.is_empty() {
             return Err("per-turn: 빈 스크립트".to_string());
         }
         let n_turns = turns.len();
         let model = req.model.clone();
-        let direction = req.direction.clone();
-        // into_iter(owned) + prompt 를 async 안에서 — 빌린 &tuple 로 인한 HRTB(FnOnce) 회피.
-        let futs = turns.into_iter().map(|(voice, perf, text)| {
+        // into_iter(owned) + body 를 async 안에서 — 빌린 &tuple 로 인한 HRTB(FnOnce) 회피.
+        let futs = turns.into_iter().map(|(voice, runs)| {
             let client = self.client.clone();
             let key = key.clone();
             let model = model.clone();
-            let direction = direction.clone();
             async move {
-                // 억양/스타일 = 벤더 예시의 머리글자 그대로 — `### DIRECTOR'S NOTES` 아래 연출,
-                // `#### TRANSCRIPT` 아래 낭독할 글. 모호한 프롬프트는 분류기가 TTS 로 못 알아채
-                // PROHIBITED_CONTENT 로 거부하거나 notes 를 소리 내어 읽는다. 차단되면 notes 빼고
-                // 평문 재시도 → 오디오 보장(평문은 항상 통과, 서버 재현 확인).
-                let block = director_block(&direction, perf.as_deref());
-                let mut use_notes = !block.trim().is_empty();
+                // A refused request is retried once without its direction: a plain reading beats
+                // no audio, and it is the style text that trips the filter, not the words.
+                let mut use_style = runs.iter().any(|(_, style)| !style.is_empty());
                 let mut last_err = String::new();
                 for attempt in 0..3u32 {
                     if attempt > 0 {
                         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                     }
-                    let mut prompt = String::new();
-                    if use_notes {
-                        // 머리글자는 조립 함수가 붙였다. 여기서는 경계만 더한다.
-                        prompt.push_str(&block);
-                        prompt.push_str("#### TRANSCRIPT\n\n");
-                    }
-                    prompt.push_str(&text);
-                    let body = tts_body(&prompt, speech_config(&[(voice.clone(), None)]));
+                    let parts: Vec<serde_json::Value> = runs
+                        .iter()
+                        .map(|(text, style)| {
+                            speech_part(text, if use_style { style.as_str() } else { "" }, None)
+                        })
+                        .collect();
+                    let body = tts_body(parts, speech_config(&[(voice.clone(), None)]));
                     let resp = match client
                         .post(tts_url(&model))
                         .header("x-goog-api-key", &key)
@@ -392,9 +342,16 @@ impl TtsAdapter {
                         }
                     };
                     if let Some((b64, mime, srate, chans)) = find_audio(&json) {
-                        let (rate, _ch) = audio_shape(mime, srate, chans);
                         match base64::engine::general_purpose::STANDARD.decode(b64) {
-                            Ok(pcm) => return Ok::<(Vec<u8>, u32), String>((pcm, rate)),
+                            // The samples alone — every turn arrives as a whole WAV, and a header
+                            // left between two turns is heard as a click.
+                            Ok(bytes) => match wav_pcm(&plain_wav(bytes, mime, srate, chans)) {
+                                Some(got) => return Ok::<(Vec<u8>, u32), String>(got),
+                                None => {
+                                    last_err = format!("unreadable audio ({mime})");
+                                    continue;
+                                }
+                            },
                             Err(e) => {
                                 last_err = format!("디코드 {e}");
                                 continue;
@@ -409,8 +366,8 @@ impl TtsAdapter {
                         .unwrap_or("none");
                     last_err = format!("오디오 없음(reason={fr})");
                     if blocked {
-                        if use_notes {
-                            use_notes = false; // notes/서문이 차단 트리거 → 빼고 평문 재시도(평문은 항상 통과)
+                        if use_style {
+                            use_style = false;
                             continue;
                         }
                         break; // 평문도 차단 = deterministic, 중단
@@ -1395,7 +1352,6 @@ fn map_words_to_lines(
     out
 }
 
-/// PCM(16-bit LE) → WAV. Gemini TTS 응답 = 24kHz mono 16-bit PCM (헤더 없음) → RIFF/WAVE 헤더 부착.
 /// The model goes in the PATH here, which is the shape this adapter was built against
 /// and the shape it is back on (2026-09-17, by the operator's call). The interactions
 /// endpoint answered too; what it bought was a `language` slot beside the voice, and
@@ -1406,12 +1362,7 @@ fn tts_url(model: &str) -> String {
     format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent")
 }
 
-/// 연출 네 칸 → 벤더가 정한 문서. **머리글자가 경계다.**
-///
-/// 벤더 프롬프트 가이드의 예시가 이 모양이고, 그 머리글자 덕분에 모델이 「연출」과 「말할 글」을
-/// 가른다. 우리는 한동안 이 자리에 우리가 쓴 산문을 넣었고("Read the following aloud…"),
-/// 산문은 경계가 아니라 또 하나의 대사 줄이라 두 번 사고가 났다 — 내레이션이 자기 지시를
-/// 읽었고(8/30), 우리말 대사가 영어로 나왔다(9/16).
+/// The four direction slots as one document — what OpenAI takes in `instructions`.
 ///
 /// 빈 칸은 안 싣는다 — 빈 머리글자는 모델에게 답할 수 없는 질문이다.
 fn director_block(d: &TtsDirection, extra: Option<&str>) -> String {
@@ -1439,32 +1390,230 @@ fn director_block(d: &TtsDirection, extra: Option<&str>) -> String {
     out
 }
 
-/// `speechConfig` — one voice, or a speaker table when there is more than one.
+/// The four direction slots as Gemini's `speechMetadata.style`.
 ///
-/// ⚠️ Exactly two speakers or none: the multi-speaker form 400s on one (measured), which
-/// is why a single entry takes the plain `voiceConfig` branch rather than a table of one.
+/// The direction has a field of its own beside the words, so nothing in it can be read aloud — twice
+/// it was, while it travelled in the prompt above the script (2026-08-30, 2026-09-16). A lone
+/// performance note goes as it is ("cheerful, a little brisk"); with more slots each says its name.
+fn style_text(d: &TtsDirection, speaker: Option<&str>, tag: &str) -> String {
+    let perf = [d.performance.as_deref().unwrap_or(""), speaker.unwrap_or(""), tag]
+        .iter()
+        .map(|x| x.trim())
+        .filter(|x| !x.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let slots: Vec<(&str, &str)> = [
+        ("Audio profile", d.profile.as_deref().unwrap_or("").trim()),
+        ("Scene", d.scene.as_deref().unwrap_or("").trim()),
+        ("Performance", perf.as_str()),
+        ("Context", d.context.as_deref().unwrap_or("").trim()),
+    ]
+    .into_iter()
+    .filter(|(_, body)| !body.is_empty())
+    .collect();
+    if slots.len() == 1 && slots[0].0 == "Performance" {
+        return slots[0].1.to_string();
+    }
+    slots
+        .iter()
+        .map(|(head, body)| format!("{head}: {body}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The sounds and pauses the vendor's prompting guide lists as inline tags.
+const INLINE_SOUNDS: [&str; 38] = [
+    "argh", "breath", "heavy breath", "exhales", "cackle", "cheer", "chuckle", "chuckles", "cough",
+    "cry", "gasp", "giggle", "groan", "growl", "grunt", "grr", "hiss", "laugh", "laughter", "moan",
+    "pant", "pff", "phew", "scream", "shout", "shriek", "sigh", "sighs", "sneeze", "snicker",
+    "snort", "sob", "throat-clearing", "tsk", "whimper", "whispers", "whispering", "yawn",
+];
+
+fn inline_sound(name: &str) -> Option<&'static str> {
+    if name.ends_with("pause") {
+        return Some(if name.contains("long") { "long pause" } else { "short pause" });
+    }
+    INLINE_SOUNDS
+        .iter()
+        .copied()
+        .find(|s| *s == name || name.strip_suffix('s') == Some(*s))
+}
+
+/// An English tag in square or angle brackets. Three letters at least, so an answer label like
+/// "[A]" stays a word.
+fn tag_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"[\[<]([A-Za-z][A-Za-z -]{2,38})[\]>]").unwrap())
+}
+
+fn has_words(text: &str) -> bool {
+    tag_re().replace_all(text, "").chars().any(char::is_alphanumeric)
+}
+
+/// Script → (text, delivery) runs.
+///
+/// A sound stays where it is, written the way the model performs it: `<sigh>`. Any other tag names
+/// a way of speaking, and the model sometimes reads those out instead of obeying them (measured
+/// 2026-12-17: `[very fast]` was spoken, `<excited>` in one take of two) — so it leaves the text and
+/// becomes the style of the words after it, to the end of their line. A tag alone on a line is for
+/// the next line.
+fn split_delivery(text: &str) -> Vec<(String, String)> {
+    fn push(out: &mut Vec<(String, String)>, cur: &mut String, tag: &str) {
+        let run = cur.trim();
+        if has_words(run) || (out.is_empty() && !run.is_empty()) {
+            out.push((run.to_string(), tag.to_string()));
+        } else if let (Some(last), false) = (out.last_mut(), run.is_empty()) {
+            last.0.push(' ');
+            last.0.push_str(run);
+        }
+        cur.clear();
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut cur = String::new();
+    let mut tag = String::new();
+    for line in text.lines() {
+        let mut rest = line;
+        while let Some(m) = tag_re().captures(rest) {
+            let (from, to) = m.get(0).map(|w| (w.start(), w.end())).unwrap_or((0, 0));
+            let name = m[1].trim().to_lowercase();
+            cur.push_str(&rest[..from]);
+            rest = &rest[to..];
+            if let Some(sound) = inline_sound(&name) {
+                cur.push('<');
+                cur.push_str(sound);
+                cur.push('>');
+            } else if has_words(&cur) {
+                push(&mut out, &mut cur, &tag);
+                tag = name;
+            } else if tag.is_empty() {
+                tag = name;
+            } else {
+                tag = format!("{tag}, {name}");
+            }
+        }
+        cur.push_str(rest);
+        if tag.is_empty() {
+            cur.push('\n');
+        } else if has_words(&cur) {
+            push(&mut out, &mut cur, &tag);
+            tag.clear();
+        }
+    }
+    push(&mut out, &mut cur, &tag);
+    out
+}
+
+/// The runs of one stretch of script in one voice, each with the whole style it is spoken in.
+fn styled_runs(d: &TtsDirection, speaker: Option<&TtsSpeaker>, text: &str) -> Vec<(String, String)> {
+    let own = speaker.and_then(|s| s.performance.as_deref());
+    split_delivery(text)
+        .into_iter()
+        .map(|(run, tag)| {
+            let style = style_text(d, own, &tag);
+            (run, style)
+        })
+        .collect()
+}
+
+/// "Name: line" script → (index into `speakers`, what they say). A line nobody is named for goes to
+/// the first speaker rather than being dropped.
+fn script_turns(text: &str, speakers: &[TtsSpeaker]) -> Vec<(usize, String)> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let named = l.split_once(':').and_then(|(name, said)| {
+                speakers
+                    .iter()
+                    .position(|s| s.speaker.eq_ignore_ascii_case(name.trim()))
+                    .map(|i| (i, said.trim().to_string()))
+            });
+            named.unwrap_or_else(|| (0, l.to_string()))
+        })
+        .filter(|(_, said)| !said.is_empty())
+        .collect()
+}
+
+/// What one native call says, and in whose voice: (`contents` parts, `speechConfig`).
+///
+/// Two voices = one part per turn, each naming its speaker. The table must hold exactly two, so a
+/// stretch only one of them speaks in (one half of a `[pause: N]` split) goes as that single voice.
+fn gemini_request(req: &TtsRequest) -> (Vec<serde_json::Value>, serde_json::Value) {
+    let one_voice = |sp: Option<&TtsSpeaker>, text: &str| {
+        let voice = sp.map(|s| s.voice.clone()).filter(|v| !v.is_empty());
+        let parts: Vec<serde_json::Value> = styled_runs(&req.direction, sp, text)
+            .iter()
+            .map(|(run, style)| speech_part(run, style, None))
+            .collect();
+        let voice = voice.unwrap_or_else(|| req.voice.clone());
+        (parts, speech_config(&[(voice, None)]))
+    };
+    if req.speakers.is_empty() {
+        return one_voice(None, &req.text);
+    }
+    let turns = script_turns(&req.text, &req.speakers);
+    let first = turns.first().map(|t| t.0).unwrap_or(0);
+    if turns.iter().all(|t| t.0 == first) {
+        let said: Vec<&str> = turns.iter().map(|t| t.1.as_str()).collect();
+        return one_voice(req.speakers.get(first), &said.join("\n"));
+    }
+    let parts = turns
+        .iter()
+        .flat_map(|(i, said)| {
+            let sp = &req.speakers[*i];
+            styled_runs(&req.direction, Some(sp), said)
+                .into_iter()
+                .map(|(run, style)| speech_part(&run, &style, Some(sp.speaker.as_str())))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let voices: Vec<(String, Option<String>)> = req
+        .speakers
+        .iter()
+        .map(|s| (s.voice.clone(), Some(s.speaker.clone())))
+        .collect();
+    (parts, speech_config(&voices))
+}
+
+/// `speechConfig` — one voice, or the table of two.
 fn speech_config(voices: &[(String, Option<String>)]) -> serde_json::Value {
     if voices.len() <= 1 {
         let v = voices.first().map(|x| x.0.as_str()).unwrap_or("");
-        return serde_json::json!({ "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": v } } });
+        return serde_json::json!({ "voiceConfig": { "voice": v } });
     }
     let configs: Vec<serde_json::Value> = voices
         .iter()
         .map(|(voice, speaker)| {
             serde_json::json!({
                 "speaker": speaker.clone().unwrap_or_default(),
-                "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice } }
+                "voiceConfig": { "voice": voice }
             })
         })
         .collect();
     serde_json::json!({ "multiSpeakerVoiceConfig": { "speakerVoiceConfigs": configs } })
 }
 
-/// The generateContent request: prompt in `contents`, modality and voices in
+/// One part: `text` is spoken word for word; how, and by whom, sits beside it.
+fn speech_part(text: &str, style: &str, speaker: Option<&str>) -> serde_json::Value {
+    let mut meta = serde_json::Map::new();
+    if !style.is_empty() {
+        meta.insert("style".to_string(), style.into());
+    }
+    if let Some(name) = speaker {
+        meta.insert("speaker".to_string(), name.into());
+    }
+    let mut part = serde_json::json!({ "text": text });
+    if !meta.is_empty() {
+        part["speechMetadata"] = serde_json::Value::Object(meta);
+    }
+    part
+}
+
+/// The generateContent request: parts in `contents`, modality and voices in
 /// `generationConfig`, model in the URL rather than the body.
-fn tts_body(prompt: &str, speech: serde_json::Value) -> serde_json::Value {
+fn tts_body(parts: Vec<serde_json::Value>, speech: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
-        "contents": [{ "parts": [{ "text": prompt }] }],
+        "contents": [{ "role": "user", "parts": parts }],
         "generationConfig": {
             "responseModalities": ["AUDIO"],
             "speechConfig": speech,
@@ -1527,16 +1676,52 @@ fn audio_shape(mime: &str, srate: Option<u64>, chans: Option<u64>) -> (u32, u16)
     (rate, ch)
 }
 
-/// RIFF is four bytes and says whether this is already a container. Taking the mime's
-/// word for it would be trusting the label over the thing it labels.
-fn audio_to_wav(bytes: Vec<u8>, rate: u32, channels: u16) -> Vec<u8> {
-    if bytes.starts_with(b"RIFF") {
-        bytes
-    } else {
-        pcm_to_wav(&bytes, rate, channels, 16)
+/// The provider's audio as the one WAV shape the rest of this file reads by offset: a 44-byte
+/// header, 16-bit samples, nothing after them.
+///
+/// The bytes say whether this is already a container; the mime is only a label. A container is
+/// opened rather than passed on, because more than samples can follow the header — 3.8 appends some
+/// 8 KB of metadata after the sound, and read as sound it is a burst of noise at the end.
+fn plain_wav(bytes: Vec<u8>, mime: &str, srate: Option<u64>, chans: Option<u64>) -> Vec<u8> {
+    if !bytes.starts_with(b"RIFF") {
+        let (rate, ch) = audio_shape(mime, srate, chans);
+        return pcm_to_wav(&bytes, rate, ch, 16);
     }
+    if let Some((pcm, rate, ch)) = wav_samples(&bytes) {
+        return pcm_to_wav(pcm, rate, ch, 16);
+    }
+    bytes
 }
 
+/// (samples, rate, channels) of a 16-bit PCM WAV, found by walking its chunks.
+fn wav_samples(b: &[u8]) -> Option<(&[u8], u32, u16)> {
+    if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+        return None;
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let mut fmt: Option<(u32, u16)> = None;
+    let mut i = 12usize;
+    while i + 8 <= b.len() {
+        let len = u32_at(i + 4) as usize;
+        let body = i + 8;
+        if &b[i..i + 4] == b"fmt " && body + 16 <= b.len() {
+            if u16_at(body) != 1 || u16_at(body + 14) != 16 {
+                return None; // not 16-bit PCM
+            }
+            fmt = Some((u32_at(body + 4), u16_at(body + 2)));
+        } else if &b[i..i + 4] == b"data" {
+            let (rate, ch) = fmt?;
+            // A writer that streamed leaves the length at its maximum; the file's end is the end.
+            let end = body.saturating_add(len).min(b.len());
+            return Some((&b[body..end], rate, ch));
+        }
+        i = body.saturating_add(len).saturating_add(len & 1);
+    }
+    None
+}
+
+/// PCM (16-bit LE) → WAV with a plain 44-byte header.
 fn pcm_to_wav(pcm: &[u8], sample_rate: u32, channels: u16, bits: u16) -> Vec<u8> {
     let byte_rate = sample_rate * channels as u32 * (bits as u32 / 8);
     let block_align = channels * (bits / 8);
@@ -1559,16 +1744,10 @@ fn pcm_to_wav(pcm: &[u8], sample_rate: u32, channels: u16, bits: u16) -> Vec<u8>
     out
 }
 
-/// WAV(pcm_to_wav 산출 = 44바이트 헤더·mono·16bit)에서 PCM 바이트 + 샘플레이트 추출. concat·무음 삽입용.
+/// Samples and rate of a WAV — for joining segments and turns with silence between them.
 fn wav_pcm(audio: &[u8]) -> Option<(Vec<u8>, u32)> {
-    if audio.len() < 44 || &audio[0..4] != b"RIFF" {
-        return None;
-    }
-    let rate = u32::from_le_bytes([audio[24], audio[25], audio[26], audio[27]]);
-    if !(8000..=48000).contains(&rate) {
-        return None;
-    }
-    Some((audio[44..].to_vec(), rate))
+    let (pcm, rate, _) = wav_samples(audio)?;
+    (8000..=48000).contains(&rate).then(|| (pcm.to_vec(), rate))
 }
 
 /// pause 마커 분할 — "[pause: 10]" / "{pause 10}" 류 **단독 줄**(대괄호/중괄호로 시작)을 만나면 거기서
@@ -1632,6 +1811,131 @@ fn prep_synth_text(text: &str, speakers: &[TtsSpeaker]) -> String {
             .join("\n")
     } else {
         text.to_string()
+    }
+}
+
+#[cfg(test)]
+mod gemini_request_tests {
+    use super::*;
+
+    fn speaker(name: &str, voice: &str, performance: Option<&str>) -> TtsSpeaker {
+        TtsSpeaker {
+            speaker: name.to_string(),
+            voice: voice.to_string(),
+            performance: performance.map(str::to_string),
+            gender: None,
+        }
+    }
+
+    fn request(text: &str, speakers: Vec<TtsSpeaker>, performance: Option<&str>) -> TtsRequest {
+        TtsRequest {
+            provider: "gemini".to_string(),
+            model: GEMINI_TTS_DEFAULT.to_string(),
+            text: text.to_string(),
+            voice: "Kore".to_string(),
+            speakers,
+            direction: TtsDirection {
+                performance: performance.map(str::to_string),
+                ..Default::default()
+            },
+            align: true,
+            wav: false,
+        }
+    }
+
+    /// The words are the script and nothing else; the direction rides beside them.
+    #[test]
+    fn direction_never_travels_in_the_words() {
+        let script = "첫 줄입니다.\nThe second line.";
+        let mut req = request(script, vec![], Some("brisk"));
+        let (parts, speech) = gemini_request(&req);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0]["text"], script);
+        assert_eq!(parts[0]["speechMetadata"]["style"], "brisk");
+        assert_eq!(speech["voiceConfig"]["voice"], "Kore");
+
+        req.direction.profile = Some("a lecturer".to_string());
+        let (parts, _) = gemini_request(&req);
+        assert_eq!(parts[0]["text"], script);
+        assert_eq!(
+            parts[0]["speechMetadata"]["style"],
+            "Audio profile: a lecturer\nPerformance: brisk"
+        );
+
+        req.direction = TtsDirection::default();
+        let (parts, _) = gemini_request(&req);
+        assert!(parts[0].get("speechMetadata").is_none());
+    }
+
+    /// Two voices: a part per turn, each with its speaker and that speaker's own delivery.
+    #[test]
+    fn a_dialogue_is_one_part_per_turn() {
+        let cast = vec![
+            speaker("Woman", "Aoede", Some("British accent")),
+            speaker("Man", "Puck", None),
+        ];
+        let req = request("Woman: Is it late?\nman: By an hour.\nWoman: Oh no.", cast, None);
+        let (parts, speech) = gemini_request(&req);
+        let said: Vec<(&str, &str)> = parts
+            .iter()
+            .map(|p| {
+                (p["speechMetadata"]["speaker"].as_str().unwrap(), p["text"].as_str().unwrap())
+            })
+            .collect();
+        assert_eq!(said, [("Woman", "Is it late?"), ("Man", "By an hour."), ("Woman", "Oh no.")]);
+        assert_eq!(parts[0]["speechMetadata"]["style"], "British accent");
+        assert!(parts[1]["speechMetadata"].get("style").is_none());
+        let table = &speech["multiSpeakerVoiceConfig"]["speakerVoiceConfigs"];
+        assert_eq!(table.as_array().map(Vec::len), Some(2));
+        assert_eq!(table[1]["voiceConfig"]["voice"], "Puck");
+    }
+
+    /// The two-voice table is refused unless both speak, so a stretch with one speaker is plain.
+    #[test]
+    fn a_stretch_only_one_of_them_speaks_in_is_a_single_voice() {
+        let cast = vec![speaker("Woman", "Aoede", None), speaker("Man", "Puck", Some("slow"))];
+        let req = request("Man: Number one.\nMan: A. At noon.", cast, None);
+        let (parts, speech) = gemini_request(&req);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0]["text"], "Number one.\nA. At noon.");
+        assert_eq!(parts[0]["speechMetadata"]["style"], "slow");
+        assert_eq!(speech["voiceConfig"]["voice"], "Puck");
+    }
+
+    /// A sound stays in the text in the form the model performs; a way of speaking leaves it.
+    #[test]
+    fn a_delivery_tag_is_never_left_to_be_read_aloud() {
+        let runs = |t: &str| split_delivery(t);
+        let own = |t: &str, d: &str| (t.to_string(), d.to_string());
+        assert_eq!(
+            runs("Ready. [very fast] Grab your coat.\nThank you. [sighs]"),
+            [own("Ready.", ""), own("Grab your coat.", "very fast"), own("Thank you. <sigh>", "")]
+        );
+        assert_eq!(
+            runs("<whispers> Quiet now.\n[laughs] Sorry. [long pause] Go on."),
+            [own("<whispers> Quiet now.\n<laugh> Sorry. <long pause> Go on.", "")]
+        );
+        assert_eq!(
+            runs("[tired][very slow] Good night.\n[excited]\nGood morning!\nHello."),
+            [own("Good night.", "tired, very slow"), own("Good morning!", "excited"), own("Hello.", "")]
+        );
+        // An answer label is not a tag, and neither is a Korean bracket.
+        assert_eq!(runs("[A] At noon. [정답] 4번"), [own("[A] At noon. [정답] 4번", "")]);
+    }
+
+    /// 3.8 answers with a whole WAV and metadata after the samples — neither is sound.
+    #[test]
+    fn what_follows_the_samples_is_not_sound() {
+        let pcm: Vec<u8> = (0..400u16).flat_map(|n| n.to_le_bytes()).collect();
+        let clean = pcm_to_wav(&pcm, 24000, 1, 16);
+        let mut sent = clean.clone();
+        sent.extend_from_slice(b"C2PA");
+        sent.extend_from_slice(&6u32.to_le_bytes());
+        sent.extend_from_slice(&[7u8; 6]);
+        assert_eq!(plain_wav(sent.clone(), "audio/wav", None, None), clean);
+        assert_eq!(wav_pcm(&sent), Some((pcm.clone(), 24000)));
+        // Raw samples still get their header.
+        assert_eq!(plain_wav(pcm, "audio/L16;codec=pcm;rate=24000", None, None), clean);
     }
 }
 
