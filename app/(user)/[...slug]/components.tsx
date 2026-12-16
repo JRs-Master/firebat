@@ -6485,15 +6485,11 @@ function MathComp({ expression, block }: { expression: string; block: boolean })
   useEffect(() => {
     if (!ref.current || !expression) return;
     const target = ref.current;
-    loadCdn({
-      js: ['https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js'],
-      css: ['https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css'],
-      globalCheck: () => !!(window as any).katex,
-    }).then(() => {
-      const w = window as any;
-      if (!w.katex) return;
+    // The installed KaTeX, not a CDN copy: its stylesheet is loaded once in app/layout.tsx, and
+    // KaTeX renames its classes between minors, so a second version would draw unstyled formulas.
+    import('katex').then(({ default: katex }) => {
       try {
-        w.katex.render(expression, target, { throwOnError: false, displayMode: block });
+        katex.render(expression, target, { throwOnError: false, displayMode: block });
       } catch (e) {
         target.textContent = `KaTeX 오류: ${(e as Error).message}`;
       }
