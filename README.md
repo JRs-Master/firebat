@@ -523,9 +523,12 @@ Open `http://SERVER_IP` and finish the **SetupWizard** (admin password + timezon
 ```sh
 cd /opt/firebat-src && git pull        # always — refreshes system/ + language/ (symlinked) in place
 
-# Frontend changed (app/ lib/ language/ next.config.mjs) — rebuild + 2 rsync (language is symlinked, not rsynced):
+# Frontend changed (app/ lib/ language/ next.config.mjs) — rebuild + 3 rsync (language is symlinked, not rsynced).
+# The node_modules pass clears what older package versions left behind: a stale nested copy shadows the new one.
+# Keep --delete on node_modules only. On frontend/ itself it would remove the language symlink.
 npm install --legacy-peer-deps && npm run build
 rsync -a .next/standalone/ /opt/firebat/frontend/
+rsync -a --delete .next/standalone/node_modules/ /opt/firebat/frontend/node_modules/
 rsync -a .next/static/     /opt/firebat/frontend/.next/static/
 
 # Rust changed (core/ infra/ proto/ Cargo.*) — drop in the new binary:
