@@ -26,7 +26,7 @@
     ]
   },
   "publicStatus": { "action": "status" },
-  "talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" }, "icon": "icon.svg" },
+  "talk": { "send": "say", "read": "thread", "attach": "attach", "label": "Muse", "icon": "icon.svg" },
   "actionCatalog": {
     "envelope": "{ \"action\": \"<id>\", ...params at top level }",
     "actions": [

@@ -18,6 +18,7 @@
 // read often until it arrives. Message ids sort in time order, which is what unread uses.
 
 import { apiPost } from '../../../lib/api-fetch';
+import { THINKING_STATUS } from '../hooks/chat-manager';
 import type { Message } from '../types';
 
 export type TalkPartner = {
@@ -167,6 +168,8 @@ export function talkToMessages(
       id: m.id,
       role: 'system',
       content: m.text ?? '',
+      // Finished, as any answer is: the row its waiting line stood in now reads 답변완료.
+      thinkingText: THINKING_STATUS.DONE,
       ...(produced.length ? { data: { producedFiles: produced } } : {}),
       ...(failed.length
         ? { error: failed.map(a => (a.error ? `${words.failed}: ${a.error}` : words.failed)).join('\n') }

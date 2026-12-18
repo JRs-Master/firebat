@@ -5,6 +5,7 @@ import { Modal } from './Modal';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Loader2, X, Copy, Trash2, Image as ImageIcon, Sparkles, Calendar, Ruler, Crop, ChevronLeft, ChevronRight, AlertTriangle, RefreshCw, Upload, Music, FileText, File as FileIcon, Film, FolderOpen, Download } from 'lucide-react';
 import { Tooltip } from './Tooltip';
+import { EXT_MIME } from '../../../lib/ext-mime';
 import { useTranslations } from '../../../lib/i18n';
 import { AudioTransport } from '../../../lib/audio-transport';
 import { FeedbackBadge } from './FeedbackBadge';
@@ -174,17 +175,7 @@ function cardLabel(name: string, ext: string): string {
 }
 
 // Browsers leave file.type empty for extensions the OS never registered (hwpx above all) —
-// the picker fills the claim from the extension so the server gate has something to verify.
-const EXT_MIME: Record<string, string> = {
-  pdf: 'application/pdf',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  hwpx: 'application/vnd.hancom.hwpx',
-  hwp: 'application/x-hwp',
-  mid: 'audio/midi', midi: 'audio/midi',
-  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
-};
+// the picker fills the claim from the extension (EXT_MIME) so the server gate has something to verify.
 const UPLOAD_ACCEPT = 'image/*,audio/*,video/mp4,video/webm,.mp4,.mov,.mid,.midi,.pdf,.docx,.xlsx,.pptx,.hwpx,.hwp';
 const UPLOAD_MAX_MB = 25;
 
