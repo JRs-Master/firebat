@@ -1,0 +1,191 @@
+{
+  "name": "muse",
+  "type": "module",
+  "scope": "system",
+  "version": "1.0.0",
+  "runtime": "python",
+  "description": "Image and video requests for Muse, an outside generator: a request waits here, Muse takes it, makes the file and uploads it, and the file lands in the media store.",
+  "aliases": ["뮤즈", "Muse"],
+  "tags": ["뮤즈", "이미지 요청", "영상 요청", "동영상 만들기", "이미지 만들기", "미디어 요청 큐"],
+  "capability": "image-generation",
+  "providerType": "api",
+  "capabilityAction": "imagine",
+  "secrets": ["MUSE_KEY"],
+  "mcpAccess": { "secret": "MUSE_KEY" },
+  "upload": {
+    "action": "uploaded",
+    "maxBytes": 52428800,
+    "types": [
+      "image/webp", "image/png", "image/jpeg", "image/gif", "video/mp4", "video/webm", "video/quicktime",
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.hancom.hwpx",
+      "application/zip", "application/x-zip-compressed", "text/markdown", "text/plain", "text/csv"
+    ]
+  },
+  "publicStatus": { "action": "status" },
+  "talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" } },
+  "actionCatalog": {
+    "envelope": "{ \"action\": \"<id>\", ...params at top level }",
+    "actions": [
+      {
+        "id": "request",
+        "name": "뮤즈에 이미지 · 영상 만들기 요청",
+        "domain": "미디어",
+        "description": "뮤즈에 이미지나 동영상 만들기를 맡긴다 — 종류와 설명을 남기면 뮤즈가 가져가 만들고 파일이 미디어 창고에 들어온다. 돌려주는 것 = 요청 번호"
+      },
+      {
+        "id": "imagine",
+        "name": "image_gen 호출 받기",
+        "domain": "미디어",
+        "description": "이미지 생성 순서에서 뮤즈가 앞이면 image_gen 호출이 여기로 온다 — 그 호출 그대로 받아 그림 요청으로 남기고, 장 수만큼 파일 자리를 잡는다"
+      },
+      {
+        "id": "get",
+        "name": "뮤즈 요청 결과 보기",
+        "domain": "미디어",
+        "description": "요청 번호 하나의 상태와, 다 됐으면 완성된 이미지 · 동영상 파일"
+      },
+      {
+        "id": "recent",
+        "name": "뮤즈 최근 요청 목록",
+        "domain": "미디어",
+        "description": "최근 뮤즈 요청들 — 번호 · 종류 · 상태 · 설명 · 파일 주소, 새것부터"
+      },
+      {
+        "id": "list",
+        "name": "대기 요청 가져가기 (뮤즈용)",
+        "domain": "미디어",
+        "description": "뮤즈가 만들 요청을 가져간다 — 가져간 요청은 처리 중이 되고 요청마다 업로드 주소가 붙는다. 처리 기한(이미지 10분 · 동영상 30분)이 지나면 다시 대기로 돌아온다"
+      },
+      {
+        "id": "fail",
+        "name": "요청 실패 알리기 (뮤즈용)",
+        "domain": "미디어",
+        "description": "뮤즈가 만들지 못한 요청을 실패로 적는다 — 이유와 함께"
+      },
+      {
+        "id": "uploaded",
+        "name": "파일 도착 처리",
+        "domain": "미디어",
+        "description": "업로드된 파일을 그 요청의 결과로 적는다 — 파이어뱃이 업로드를 받으면 부른다",
+        "uiOnly": true
+      },
+      {
+        "id": "status",
+        "name": "대기 요청 수",
+        "domain": "미디어",
+        "description": "뮤즈가 가져가야 할 요청 수와 답을 기다리는 말 수 — 처리 기한이 지나 대기로 돌아온 요청 포함"
+      },
+      {
+        "id": "say",
+        "name": "뮤즈에게 말 보내기",
+        "domain": "대화",
+        "description": "뮤즈 대화창에서 뮤즈에게 보내는 말과 첨부 파일 — 뮤즈가 다음 확인 때 가져가 답한다",
+        "uiOnly": true
+      },
+      {
+        "id": "attach",
+        "name": "뮤즈에게 보낼 파일 올릴 주소",
+        "domain": "대화",
+        "description": "뮤즈 대화창에서 말과 함께 보낼 파일의 업로드 주소 — 올린 파일 주소를 say 에 붙인다",
+        "uiOnly": true
+      },
+      {
+        "id": "thread",
+        "name": "뮤즈와 나눈 대화",
+        "domain": "대화",
+        "description": "뮤즈와 주고받은 말과 파일 — 오래된 것부터, 답을 기다리는 말이 있는지"
+      },
+      {
+        "id": "inbox",
+        "name": "답할 말 가져가기 (뮤즈용)",
+        "domain": "대화",
+        "description": "뮤즈가 답할 주인의 말을 가져간다 — 첨부 파일 주소, 앞선 대화, 답에 붙일 파일 업로드 주소와 함께. 30분 안에 답하지 않으면 다시 대기로 돌아온다"
+      },
+      {
+        "id": "answer",
+        "name": "답하기 (뮤즈용)",
+        "domain": "대화",
+        "description": "뮤즈의 답(마크다운)을 대화에 남기고 그 말을 닫는다 — 업로드한 파일, 만든 그림 · 영상의 요청 번호를 붙일 수 있다"
+      }
+    ]
+  },
+  "input": {
+    "type": "object",
+    "required": ["action"],
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "request = queue a new image or video; imagine = (framework) an image_gen call when Muse comes first in the image-generation order; get = one request by id; recent = latest requests; list = (the generator) take waiting requests; fail = (the generator) report a request it could not make; uploaded = (framework) a file arrived; status = waiting requests and messages; say = (screen) the owner's message to Muse; attach = (screen) upload addresses for the files say will carry; thread = the conversation with Muse; inbox = (Muse) take waiting messages with history and upload slots; answer = (Muse) reply in the conversation; fail also takes a message id"
+      },
+      "type": {
+        "type": "string",
+        "enum": ["image", "video"],
+        "description": "[request] what to make"
+      },
+      "prompt": {
+        "type": "string",
+        "description": "[request] what the image or video should show — subject, style, mood, any text on it"
+      },
+      "options": {
+        "type": "object",
+        "description": "[request] optional hints for the generator, e.g. {\"ratio\": \"9:16\", \"seconds\": 10}"
+      },
+      "call": {
+        "type": "object",
+        "description": "[imagine] the image_gen call as it was made: {prompt, aspectRatio?, size?, count?, referenceImage?, ...}"
+      },
+      "id": {
+        "type": "string",
+        "description": "[get, fail] request id, as request and list return it — fail also takes a message id from inbox"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "description": "[list, recent, inbox] how many — list takes this many waiting requests (default 1), inbox this many messages (default 5), recent shows this many (default 10)"
+      },
+      "error": {
+        "type": "string",
+        "description": "[fail] why it could not be made or answered"
+      },
+      "slot": {
+        "type": "string",
+        "description": "[uploaded] the upload slot — a request id, a slot from inbox, or a slot from attach"
+      },
+      "media": {
+        "type": "object",
+        "description": "[uploaded] the stored file: {url, slug, bytes, contentType}"
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10,
+        "description": "[attach] how many files (default 1)"
+      },
+      "text": {
+        "type": "string",
+        "description": "[say, answer] the message — answer's is markdown"
+      },
+      "files": {
+        "type": "array",
+        "items": { "type": "object" },
+        "description": "[say] media-store files sent with the message: [{url, name?, contentType?}]; [answer] uploaded files: [{slot, name?}], slots from the message's uploadSlots"
+      },
+      "to": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "[answer] ids of the owner's messages this answers, as inbox gives them; those stop waiting"
+      },
+      "requests": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "[answer] ids of requests (filed with request) whose files go with this reply — shown being made, then as the file"
+      }
+    }
+  }
+}

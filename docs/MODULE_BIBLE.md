@@ -469,7 +469,16 @@ system/modules/<name>/
 - `mcpAccess` = 그 시크릿 값이 `/api/mcp` 의 열쇠(Bearer). 설정 화면이 발급 · 한 번 보여 줌(복사). 그 열쇠로 보이는 도구 = `run_module_action` · `get_action_schema` 둘, **같은 시크릿 이름을 선언한 모듈만** — 도우미 하나가 모듈 둘을 맡으면 열쇠도 하나. 계단 게이트(스키마 30분)는 그대로. 구현 = `ModuleManager::mcp_key_modules` + `mcp_server::module_key`(verify_token 이 거절한 토큰만 본다).
 - `upload` + 출력 `_uploadSlots: [{slot, ttlSec?}]` = 프레임워크가 슬롯마다 서명한 주소를 `data.uploadUrls` 에 넣는다(`/api/upload/<module>/<slot>?exp=&sig=` · HMAC-SHA256(볼트 기계 발급 `system:upload-signing-key`, `module\nslot\nexp`) · MCP 응답에선 요청이 닿은 호스트로 절대 주소). 받기 = raw body + `Content-Type` + 선택 `X-Content-SHA256` → 403 서명 · 400 해시 · 410 만료 · 413 크기(최대 50MB) · 415 형식 · 미디어 창고 저장 → 선언 `action` 을 `{slot, media}` 로 실행 → 200. 같은 주소 + 같은 해시 = 처음 답(기록 `data/uploads/<module>/<slot>.json` — 재시작에도 남음) · 다른 파일 = 409 · 액션 실패 = 502(파일은 저장됨 · 같은 파일 재전송이 액션만 다시). 구현 = `ModuleManager::accept_upload`(`core/src/managers/module_upload.rs`) + Rust `POST /upload/:module/:slot` + Next `app/api/upload/[module]/[slot]` — **proxy.ts matcher 밖**(proxy 는 본문을 10MB 까지만 버퍼하고 자른다 — Next `proxyClientMaxBodySize`). 이미지는 바이트로 검사(아니면 415).
 - 출력 `_mediaPending: [{slot, contentType, waitSec?, name?}]` = 바깥에서 만드는 파일의 **자리를 미리 잡는다** — 미디어 창고에 `status: "rendering"` · 바이트 없음 · 최종 주소 · `waitUntil`(epoch ms, 기본 30분 · 최대 6시간) 기록(`IMediaPort::reserve`) → `data.pendingMedia: [{slot, url, slug, contentType}]`(요청 순서), 하나뿐이고 모듈의 `data.media` 가 없으면 `data.media` 에도(→ 그 차례의 산출 파일 → 채팅 카드). 같은 슬롯 = 같은 자리. 그 슬롯의 업로드는 새 파일 대신 그 자리를 채운다(`MediaManager::fill_reserved` — save 와 같은 형식 관문 + 이미지 바이트 검사 · slug 유지 · 확장자는 온 것대로). `_mediaFailed: [{slot, error}]` = 그 자리를 `error` 로(이미 채워진 자리는 그대로). 화면 = `lib/media-phase.ts` `useMediaPhase`(이미지 문 셋 + 영상 카드 공용) 가 `<slug>.meta.json` 을 보다가 done 이면 파일로 바꾼다 — 기다림 한도는 기록의 `waitUntil`(없으면 image_gen 기준 8분 · 15분), 확장자가 바뀌었으면 기록의 `ext` 로. 산출 파일 줄(`ProducedFileStrip`)도 영상 · 소리 · 이미지는 재생기 · 그림으로(문서만 다운로드 카드).
+- `upload.types` 에 쓸 수 있는 것 = 이미지 · 영상(mp4 · webm · quicktime) · PDF · docx · xlsx · pptx · hwpx · zip(`application/x-zip-compressed` = 윈도 브라우저가 붙이는 같은 파일) · UTF-8 글(markdown · plain · csv). 전부 바이트로 검사한다(12-18 zip · md · txt · csv 추가 — 전엔 미디어 창고가 이름을 못 붙여 받는 쪽에서 막혔다).
 - `publicStatus` = `GET /api/module-status/<module>` 이 그 액션의 `data` 를 열쇠 없이 돌려준다(비밀을 못 드는 감시자용 · 10초 재사용 — 아무나 두드려도 10초에 프로세스 한 번). 선언 없는 모듈 = 404.
+
+#### `talk` — 주인이 바로 말을 거는 상대 (2026-12-18)
+```jsonc
+"talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" } }
+```
+- 켜진 모듈이 선언하면 채팅 화면 대화 목록 맨 위에 그 모듈 줄이 고정되고, 누르면 파이어뱃 모델 없이 그 상대와 바로 주고받는 대화창이 열린다(1호 = muse — 핑으로 깨어나 답하는 바깥 도우미). 리더 = `/api/settings/modules/talk-partners` → `page.tsx` 고정 줄 + `TalkView`.
+- `send` = `{text, files?: [{url, name, contentType}]}` · `read` = `{messages: [{id, from: me|them, text, at, files?, status?, error?, attachments?}], waiting}`(id 는 시간순 — 안 읽음 비교 · 상대 글은 마크다운, raw HTML 은 안 그린다) · `attach`(선택 · `upload` 필요) = `{count}` → `_uploadSlots` — 화면이 파일마다 그 주소로 올리고 주소를 `send` 에 싣는다. 고르는 창은 `upload.types`, 크기는 `upload.maxBytes`.
+- `send` · `attach` 행은 `uiOnly`(주인 대신 말하는 액션) · `read` 는 열어 둔다(일반 채팅에서 모델이 「뮤즈가 뭐라고 했어」를 읽게).
 
 #### 모듈 내장 이미지 — `assets/` 디렉토리 (2026-07-18)
 모듈 디렉토리의 `assets/` 에 둔 이미지는 `/module-assets/<module>/<file>` 로 공개 서빙된다(system·user 공통, Rust axum route → next.config rewrite). 확장자 allowlist(png/jpg/jpeg/webp/gif/svg/ico) + 세그먼트 charset 가드 + CSP/nosniff(svg XSS 완화) + `Cache-Control: public,max-age=3600`. 페이지·render 블록에서 안정 URL 로 참조 — base64 인라인·외부 URL 의존이 필요 없어진다.
@@ -531,6 +540,7 @@ system/modules/<name>/
 | `pageExport` | Sidebar 페이지 내보내기 메뉴를 켜진 모듈 선언에서 파생 (`{action, label}`) | 프론트 (`page-exports` 라우트) |
 | `_prepare` (출력 선언) | 플랫폼 서비스 수행 → `into` 칸 주입 → 같은 액션 1회 재실행 (1호 = sing 보컬 TTS) | `ModuleManager.run` (`IPrepareServicePort`) |
 | `mcpAccess` / `upload` + `_uploadSlots` (+ `_mediaPending` · `_mediaFailed`) / `publicStatus` | 모듈 전용 MCP 열쇠 / 서명 업로드 주소 → 미디어 창고(잡아 둔 자리면 그 자리) → 선언 액션 / 열쇠 없는 상태 조회 | `mcp_server`(module_key · /upload · /module-status) + `ModuleManager`(`module_upload.rs`) |
+| `talk` | 주인과 바로 대화하는 상대 — 채팅 목록 고정 줄 + 대화창(`send` · `read` · `attach`) | 프론트 (`talk-partners` 라우트 → `TalkView`) |
 | 인자 `collection` | 설정 보관함 rows 를 인자 값과 E5 랭킹해 `_collectionMatches.<param>` 주입 (한↔영 별칭) | `ModuleManager`(`inject_collection_matches`) |
 | `settings_fields[].type:"files"` | 복수 파일 보관함 — 참조 목록 `[{url,name,alias,default?}]`, blob 은 미디어 창고 소유, `accept` 확장자 제한 | 설정 화면 + 미디어 창고 |
 

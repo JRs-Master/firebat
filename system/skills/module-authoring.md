@@ -338,9 +338,37 @@ takes requests from a queue and sends files back. None of them hands out the adm
   stored and the sender gets 502 — the same file again retries only your action. Images are
   checked by their bytes (415 when they are not the image the type claims). A slot that holds a
   place (`_mediaPending`) is filled in place: same slug, the extension of what arrived.
+  `types` may name images, video (`video/mp4`, `video/webm`, `video/quicktime`), PDF, Office
+  (docx · xlsx · pptx), `application/vnd.hancom.hwpx`, `application/zip`
+  (`application/x-zip-compressed` is the same file from Windows browsers) and UTF-8 text
+  (`text/markdown`, `text/plain`, `text/csv`). Each is checked by its bytes the way images are.
 - **`publicStatus`** — `GET /api/module-status/<module>` answers with your action's `data`, no key,
   for a watcher that cannot hold one. Put nothing in that `data` you would not print on a sign:
   it is public. One answer is reused for 10 seconds.
+
+## A partner the owner talks with (`talk`)
+
+When your module fronts someone who answers on their own time (the helper above, woken by its
+watcher), the owner can talk with them directly: the chat screen pins a row for your module above
+the conversations, and that row opens a thread with no Firebat model in between.
+
+```jsonc
+"talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" } }
+```
+
+- `send` gets `{text, files?: [{url, name, contentType}]}` — the owner's message; files are already
+  in the media store.
+- `read` returns `{messages: [{id, from: "me"|"them", text, at, files?, status?, error?,
+  attachments?: [{kind, status: "making"|"done"|"failed", url?, error?}]}], waiting}`. Ids sort in
+  time order (unread compares them). `status`/`error` are on the owner's messages
+  (`waiting`/`processing`/`done`/`failed`). `waiting: true` = something is still to come, and the
+  screen reads every few seconds until it arrives. The partner's `text` is markdown; raw HTML in it
+  is not rendered.
+- `attach` (optional, needs `upload`) gets `{count}` and returns `_uploadSlots` — the screen posts
+  each file to its address, then sends the addresses with the message. The picker offers your
+  `upload.types`; `upload.maxBytes` is the size limit it shows.
+- Mark `send` and `attach` rows `"uiOnly": true`: they speak for the owner. `read` can stay open,
+  so the Firebat model can read what was said when the owner asks about it.
 
 ## Answering a core tool's call (`capabilityAction`)
 
