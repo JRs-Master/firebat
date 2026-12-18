@@ -34,7 +34,7 @@ export type TalkPartner = {
 };
 
 export type TalkFile = { url: string; name?: string; contentType?: string };
-export type TalkAttachment = { kind: string; slot?: string; status: 'making' | 'done' | 'failed'; url?: string; error?: string };
+export type TalkAttachment = { kind: string; slot?: string; status: 'making' | 'done' | 'failed'; url?: string; contentType?: string; error?: string };
 export type TalkMessage = {
   id: string;
   from: 'me' | 'them';
@@ -152,7 +152,8 @@ export function talkToMessages(
   const out: Message[] = [];
   const theirs = (m: TalkMessage) => {
     const files = (m.files ?? []).filter(f => f && typeof f.url === 'string' && f.url);
-    const made = (m.attachments ?? []).filter(a => a.status === 'done' && a.url).map(a => ({ url: a.url! }));
+    const made = (m.attachments ?? []).filter(a => a.status === 'done' && a.url)
+      .map(a => ({ url: a.url!, ...(a.contentType ? { contentType: a.contentType } : {}) }));
     const failed = (m.attachments ?? []).filter(a => a.status === 'failed');
     // Being made: its held place draws as the file's card (making state); without a place a
     // thinking row under this answer says what is being made.

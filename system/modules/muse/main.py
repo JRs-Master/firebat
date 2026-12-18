@@ -428,6 +428,8 @@ def attachment(r):
     if r["status"] == "done" and r.get("media", {}).get("url"):
         a["status"] = "done"
         a["url"] = r["media"]["url"]
+        if r["media"].get("contentType"):
+            a["contentType"] = r["media"]["contentType"]
     elif r["status"] == "failed":
         a["status"] = "failed"
         a["error"] = r.get("error") or "not made"

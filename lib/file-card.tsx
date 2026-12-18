@@ -35,13 +35,22 @@ const FILE_CARD_NEUTRAL = 'text-slate-600 bg-slate-100 border-slate-200';
 
 export const AUDIO_PLAYER_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'webm', 'flac']);
 
-/** .webm 은 오디오 재생기 소유로 남긴다 — 창고의 webm 은 실측상 전부 소리였고, 영상 webm 이
- *  들어오는 날 그때 확장자가 아니라 트랙을 보고 갈라야 한다. */
+/** .webm is either. By address alone it goes to the audio player (the store's webm files were
+ *  all sound); where the file's type is known (`video/webm`), that decides — see `playerKind`. */
 export const VIDEO_PLAYER_EXTS = new Set(['mp4', 'm4v', 'mov']);
 
 /** Raster images a surface can show in place — the strip hands these to the surface's own image
  *  renderer (the image norms live with the image components, not here). */
 export const IMAGE_VIEW_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif']);
+
+/** Which player a file gets: the extension, except that a known type settles a container that
+ *  holds either (.webm with `video/webm` is a video). `null` = no player. */
+export function playerKind(ext: string, contentType?: string): 'video' | 'audio' | null {
+  const media = (contentType ?? '').split('/')[0];
+  if (VIDEO_PLAYER_EXTS.has(ext) || (media === 'video' && AUDIO_PLAYER_EXTS.has(ext))) return 'video';
+  if (AUDIO_PLAYER_EXTS.has(ext)) return 'audio';
+  return null;
+}
 
 /** 볼 수 있는 파일의 카드 — 오디오 카드와 같은 가족, 재생기만 <video> 다. 마크다운 문단 안에
  *  들어가는 자리라 오디오 카드처럼 span 골격을 유지하되, 영상은 위아래로 쌓는 게 자연스러워
@@ -315,7 +324,7 @@ export function ProducedFileStrip({ files, bodyText, shownAddresses, renderImage
     const key = fileAddressKey(a);
     if (key) seen.add(key);
   }
-  const cards: Array<{ key: string; href: string; name: string; ext: string }> = [];
+  const cards: Array<{ key: string; href: string; name: string; ext: string; type: string }> = [];
   for (const raw of Array.isArray(files) ? files : []) {
     const entry = raw as ProducedFile | null;
     const href = typeof entry?.url === 'string' ? entry.url.trim() : '';
@@ -329,7 +338,8 @@ export function ProducedFileStrip({ files, bodyText, shownAddresses, renderImage
       : null;
     const name = declared?.name || fromUrl.name || key;
     const ext = declared?.ext || fromUrl.ext || '';
-    cards.push({ key, href, name, ext });
+    const type = typeof entry?.contentType === 'string' ? entry.contentType.trim().toLowerCase() : '';
+    cards.push({ key, href, name, ext, type });
   }
   if (cards.length === 0) return null;
   // A file reads as what it is, the same as a body link to it (MediaLink): a video plays, a
@@ -339,8 +349,9 @@ export function ProducedFileStrip({ files, bodyText, shownAddresses, renderImage
   const downloads: React.ReactNode[] = [];
   for (const c of cards) {
     const kind = splitExt(baseNameOf(c.href)).ext || c.ext;
-    if (VIDEO_PLAYER_EXTS.has(kind)) shown.push(<VideoFileCard key={c.key} href={c.href} name={c.name} ext={kind} flush />);
-    else if (AUDIO_PLAYER_EXTS.has(kind)) shown.push(<AudioFileCard key={c.key} href={c.href} name={c.name} ext={kind} flush />);
+    const player = playerKind(kind, c.type);
+    if (player === 'video') shown.push(<VideoFileCard key={c.key} href={c.href} name={c.name} ext={kind} flush />);
+    else if (player === 'audio') shown.push(<AudioFileCard key={c.key} href={c.href} name={c.name} ext={kind} flush />);
     else if (renderImage && IMAGE_VIEW_EXTS.has(kind)) shown.push(<React.Fragment key={c.key}>{renderImage(c.href, c.name)}</React.Fragment>);
     else downloads.push(<FileCard key={c.key} href={c.href} name={c.name} ext={c.ext} flush />);
   }
