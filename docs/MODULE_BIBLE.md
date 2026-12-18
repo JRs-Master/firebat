@@ -458,6 +458,18 @@ system/modules/<name>/
 - `_mediaImport`·`_render` 와 같은 **밑줄 출력 채널**(프레임워크가 소비, 모델에 안 실림). 1호 소비자 = sing 보컬 TTS — 이 선언으로 core 의 sing 전용 브리지 도구가 은퇴했다(브리지에 자라던 악기·스타일 목록 사본 소멸, `d613cc40`).
 - 구현 = `ModuleManager.run` 의 `_prepare` 처리 + `IPrepareServicePort`.
 
+#### `mcpAccess` · `upload` + `_uploadSlots` · `publicStatus` — 관리자 열쇠 없이 바깥에서 모듈로 (2026-12-18)
+```jsonc
+"secrets": ["HELPER_KEY"],
+"mcpAccess": { "secret": "HELPER_KEY" },
+"upload": { "action": "uploaded", "maxBytes": 52428800, "types": ["image/webp", "image/png", "image/jpeg", "video/mp4"] },
+"publicStatus": { "action": "status" }
+```
+- 왜 = 바깥 도우미(1호 = 뮤즈 — 요청 큐에서 이미지 · 영상을 만들어 돌려주는 생성기)에게 관리자 API 토큰을 줄 수 없다. API 토큰은 하나뿐이고(`generate_api_token` 이 옛 것을 지운다) 모든 도구를 연다.
+- `mcpAccess` = 그 시크릿 값이 `/api/mcp` 의 열쇠(Bearer). 설정 화면이 발급 · 한 번 보여 줌(복사). 그 열쇠로 보이는 도구 = `run_module_action` · `get_action_schema` 둘, **같은 시크릿 이름을 선언한 모듈만** — 도우미 하나가 모듈 둘을 맡으면 열쇠도 하나. 계단 게이트(스키마 30분)는 그대로. 구현 = `ModuleManager::mcp_key_modules` + `mcp_server::module_key`(verify_token 이 거절한 토큰만 본다).
+- `upload` + 출력 `_uploadSlots: [{slot, ttlSec?}]` = 프레임워크가 슬롯마다 서명한 주소를 `data.uploadUrls` 에 넣는다(`/api/upload/<module>/<slot>?exp=&sig=` · HMAC-SHA256(볼트 기계 발급 `system:upload-signing-key`, `module\nslot\nexp`) · MCP 응답에선 요청이 닿은 호스트로 절대 주소). 받기 = raw body + `Content-Type` + 선택 `X-Content-SHA256` → 403 서명 · 400 해시 · 410 만료 · 413 크기(최대 50MB) · 415 형식 · 미디어 창고 저장 → 선언 `action` 을 `{slot, media}` 로 실행 → 200. 같은 주소 + 같은 해시 = 처음 답(기록 `data/uploads/<module>/<slot>.json` — 재시작에도 남음) · 다른 파일 = 409 · 액션 실패 = 502(파일은 저장됨 · 같은 파일 재전송이 액션만 다시). 구현 = `ModuleManager::accept_upload`(`core/src/managers/module_upload.rs`) + Rust `POST /upload/:module/:slot` + Next `app/api/upload/[module]/[slot]` — **proxy.ts matcher 밖**(proxy 는 본문을 10MB 까지만 버퍼하고 자른다 — Next `proxyClientMaxBodySize`).
+- `publicStatus` = `GET /api/module-status/<module>` 이 그 액션의 `data` 를 열쇠 없이 돌려준다(비밀을 못 드는 감시자용 · 10초 재사용 — 아무나 두드려도 10초에 프로세스 한 번). 선언 없는 모듈 = 404.
+
 #### 모듈 내장 이미지 — `assets/` 디렉토리 (2026-07-18)
 모듈 디렉토리의 `assets/` 에 둔 이미지는 `/module-assets/<module>/<file>` 로 공개 서빙된다(system·user 공통, Rust axum route → next.config rewrite). 확장자 allowlist(png/jpg/jpeg/webp/gif/svg/ico) + 세그먼트 charset 가드 + CSP/nosniff(svg XSS 완화) + `Cache-Control: public,max-age=3600`. 페이지·render 블록에서 안정 URL 로 참조 — base64 인라인·외부 URL 의존이 필요 없어진다.
 
@@ -517,6 +529,7 @@ system/modules/<name>/
 | `schedules` / `schedulesFrom` | 점검 루프 정적 등록 / 설정 행이 가리키는 결정 루프 파생 (켜면 등록·끄면 회수, 멱등 `_registeredSchedules`) | `ModuleManager`(config 읽기) + ScheduleManager |
 | `pageExport` | Sidebar 페이지 내보내기 메뉴를 켜진 모듈 선언에서 파생 (`{action, label}`) | 프론트 (`page-exports` 라우트) |
 | `_prepare` (출력 선언) | 플랫폼 서비스 수행 → `into` 칸 주입 → 같은 액션 1회 재실행 (1호 = sing 보컬 TTS) | `ModuleManager.run` (`IPrepareServicePort`) |
+| `mcpAccess` / `upload` + `_uploadSlots` / `publicStatus` | 모듈 전용 MCP 열쇠 / 서명 업로드 주소 → 미디어 창고 → 선언 액션 / 열쇠 없는 상태 조회 | `mcp_server`(module_key · /upload · /module-status) + `ModuleManager`(`module_upload.rs`) |
 | 인자 `collection` | 설정 보관함 rows 를 인자 값과 E5 랭킹해 `_collectionMatches.<param>` 주입 (한↔영 별칭) | `ModuleManager`(`inject_collection_matches`) |
 | `settings_fields[].type:"files"` | 복수 파일 보관함 — 참조 목록 `[{url,name,alias,default?}]`, blob 은 미디어 창고 소유, `accept` 확장자 제한 | 설정 화면 + 미디어 창고 |
 

@@ -22,6 +22,8 @@ pub const VK_IMAGE_QUALITY: &str = "system:image-quality";
 pub const VK_SYSTEM_UI_LANG: &str = "system:ui-lang";
 pub const VK_INTERNAL_MCP_TOKEN: &str = "system:internal-mcp-token";
 pub const VK_INTERNAL_MCP_TOKEN_CREATED: &str = "system:internal-mcp-token-created";
+/// HMAC key behind signed upload addresses (module `upload` declarations). Machine-issued on first use.
+pub const VK_SYSTEM_UPLOAD_SIGNING_KEY: &str = "system:upload-signing-key";
 pub const VK_SYSTEM_SUB_AGENT_ENABLED: &str = "system:llm:sub-agent-enabled";
 pub const VK_SYSTEM_EMBED_CATALOG_PROVIDER: &str = "system:embed:catalog-provider";
 pub const VK_SYSTEM_LIBRARY_PARSE_PROVIDER: &str = "system:library:parse-provider";

@@ -40,6 +40,8 @@ const KNOWN_KEYS: &[&str] = &[
     "webhook",
     // page -> document export offer (reader: /api/settings/modules/page-exports route -> Sidebar)
     "pageExport",
+    // doors from outside without the admin key (reader: core/src/managers/module_upload.rs)
+    "mcpAccess", "upload", "publicStatus",
 ];
 
 /// Field types the settings UI can render — READ OUT OF THE RENDERER, not listed here. A

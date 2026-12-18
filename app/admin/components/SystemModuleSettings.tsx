@@ -39,7 +39,8 @@ interface SettingField {
   oauthUrl?: string;        // oauth 타입 전용: 인증 시작 URL
   oauthSecrets?: string[];  // oauth 타입 전용: 연동 상태 확인용 시크릿 키
   secretName?: string;      // secret 타입 전용: Vault에 저장할 시크릿 키 이름
-  machineIssued?: boolean;  // secret 타입 전용: 기계 발급 값(config webhook.secret) — 입력 대신 발급/재생성 버튼
+  machineIssued?: boolean;  // secret 타입 전용: 기계 발급 값(config webhook.secret · mcpAccess.secret) — 입력 대신 발급/재생성 버튼
+  showIssued?: boolean;     // 기계 발급 값 중 사람이 바깥에 옮겨 넣는 것(mcpAccess 열쇠) — 발급 직후 한 번 보여 준다
   vaultKey?: string;        // shared-secret 전용: 값이 사는 시스템 키 (`system:...`)
   options?: SelectOption[]; // select 타입 전용: dropdown 옵션
   widgetArea?: 'header' | 'sidebar' | 'footer'; // widget-list 전용: 영역
@@ -391,10 +392,13 @@ export function SystemModuleSettings({ moduleName, onClose, onBack, embeddedInPa
           const autoFields = hasAccounts ? [] : secretsToFields(configSecrets, oauthManagedNames);
           // 기계 발급 시크릿 — config `webhook.secret` 이 지목한 이름은 사람이 타이핑할 값이
           // 아니라 프레임워크가 발급하는 값이라, 입력 칸 대신 발급/재생성 버튼으로 그린다.
+          // `mcpAccess.secret` 도 기계 발급이지만, 그 값은 바깥 도구에 옮겨 넣어야 해서 발급 직후 한 번 보여 준다.
           const machineSecret = (config?.webhook as { secret?: string } | undefined)?.secret;
-          if (machineSecret) {
+          const accessKey = (config?.mcpAccess as { secret?: string } | undefined)?.secret;
+          if (machineSecret || accessKey) {
             for (const f of autoFields) {
               if (f.secretName === machineSecret) f.machineIssued = true;
+              if (f.secretName === accessKey) { f.machineIssued = true; f.showIssued = true; }
             }
           }
 
@@ -418,6 +422,9 @@ export function SystemModuleSettings({ moduleName, onClose, onBack, embeddedInPa
   const [secretValues, setSecretValues] = useState<Record<string, string>>({});
   const [secretSaved, setSecretSaved] = useState<Record<string, boolean>>({});
   const [secretSaving, setSecretSaving] = useState<Record<string, boolean>>({});
+  // 방금 발급한 열쇠(showIssued) — 이 화면에서만 들고 있다. 닫으면 다시 볼 수 없다.
+  const [issuedValues, setIssuedValues] = useState<Record<string, string>>({});
+  const [issuedCopied, setIssuedCopied] = useState<string | null>(null);
   const [sharedKeyStatus, setSharedKeyStatus] = useState<Record<string, boolean>>({});
 
   const loadSecretsAndOauth = useCallback(async () => {
@@ -488,6 +495,7 @@ export function SystemModuleSettings({ moduleName, onClose, onBack, embeddedInPa
       const value = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
       await apiPost('/api/vault/secrets', { name: field.secretName, value }, { category: 'system-module' });
       setSecretSaved(prev => ({ ...prev, [field.key]: true }));
+      if (field.showIssued) setIssuedValues(prev => ({ ...prev, [field.key]: value }));
     } catch (e) { logger.debug('system-module', 'operation 실패', { error: e }); }
     finally { setSecretSaving(prev => ({ ...prev, [field.key]: false })); }
   };
@@ -946,7 +954,27 @@ export function SystemModuleSettings({ moduleName, onClose, onBack, embeddedInPa
                           : t(secretSaved[field.key] ? 'system_modules.common.regenerate' : 'system_modules.common.issue')}
                       </button>
                     </div>
-                    <p className="text-[10px] sm:text-xs text-slate-400 font-medium">{t('system_modules.common.machine_issued_hint')}</p>
+                    {field.showIssued && issuedValues[field.key] && (
+                      <div className="bg-amber-50 border border-amber-300 rounded-lg p-2.5 flex flex-col gap-1.5">
+                        <p className="text-[10px] sm:text-[11px] font-bold text-amber-700">{t('system_modules.common.token_warning')}</p>
+                        <div className="flex items-center gap-1.5">
+                          <code className="flex-1 text-[11px] sm:text-[12px] font-mono bg-white border border-amber-200 rounded px-2 py-1 text-slate-700 break-all select-all">
+                            {issuedValues[field.key]}
+                          </code>
+                          <Tooltip label={t('system_modules.common.copy')}>
+                            <button
+                              onClick={() => copyToClipboard(issuedValues[field.key], v => setIssuedCopied(v ? field.key : null))}
+                              className="shrink-0 p-1.5 rounded hover:bg-amber-100 transition-colors"
+                            >
+                              {issuedCopied === field.key ? <Check size={14} className="text-green-600" /> : <Copy size={14} className="text-amber-600" />}
+                            </button>
+                          </Tooltip>
+                        </div>
+                      </div>
+                    )}
+                    {!field.showIssued && (
+                      <p className="text-[10px] sm:text-xs text-slate-400 font-medium">{t('system_modules.common.machine_issued_hint')}</p>
+                    )}
                   </div>
                 ) : field.type === 'secret' ? (
                   <div className="flex flex-col gap-1.5">

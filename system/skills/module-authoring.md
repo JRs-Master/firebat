@@ -168,8 +168,8 @@ exercised.
 
 ## What you hand BACK (the same underscore boundary, outbound)
 
-Your reply is `{success, data}`. The three keys below are addressed to the framework: it consumes
-them and they never reach the model. **Only these three.** An underscore you invent yourself is
+Your reply is `{success, data}`. The four keys below are addressed to the framework: it consumes
+them and they never reach the model. **Only these four.** An underscore you invent yourself is
 just a key with an underscore in it and the model reads it like any other — the framework's own
 `_cacheKey`/`_cacheMeta` are visible on purpose, for the same reason.
 
@@ -178,6 +178,7 @@ just a key with an underscore in it and the model reads it like any other — th
 | `_mediaImport: {path, contentType, filenameHint?, source?}` | carries the file into the media store and leaves `data.media` (url, slug, bytes). An ARRAY imports several in order, and `data.media` comes back in that order. `source` names the product kind for the media panel's sub-groups (`"clipart"` splits the image tab); leave it out for ordinary output |
 | `_render: {component, props}` | draws that component in the answer — see below |
 | `_prepare: {service, …, into}` | performs the service (e.g. `tts`), fills that input field and re-runs your action once |
+| `_uploadSlots: [{slot, ttlSec?}]` | signs one upload address per slot and leaves `data.uploadUrls: {slot: address}` — needs the `upload` declaration (below). `ttlSec` defaults to 600, at most 3600. A slot is 1-64 of `A-Z a-z 0-9 _ -` |
 
 **Hand back no address the caller cannot open.** AI file access is confined to `user/`, so a
 workspace path in your `data` — `data/<you>/out.flac`, a scratch `.lrc`, a temp `.mid` — is an
@@ -306,6 +307,36 @@ any declared secret), hands the body to `parseAction` as `payload`, runs the AI 
 you distilled, and delivers the answer through `replyAction` with your `replyArgs` spread in.
 Everything vendor-shaped — the header name, the payload fields, WHO is authorized — is decided
 inside your actions, never by the framework.
+
+## When a helper outside reaches in (mcpAccess · upload · publicStatus)
+
+Three declarations for a program outside Firebat that works for your module — a generator that
+takes requests from a queue and sends files back. None of them hands out the admin key.
+
+```jsonc
+"secrets": ["HELPER_KEY"],
+"mcpAccess": { "secret": "HELPER_KEY" },
+"upload": { "action": "uploaded", "maxBytes": 52428800,
+            "types": ["image/webp", "image/png", "image/jpeg", "video/mp4"] },
+"publicStatus": { "action": "status" }
+```
+
+- **`mcpAccess`** — the named secret is a key to Firebat's MCP endpoint (`/api/mcp`, Bearer). The
+  settings screen issues it (no typing) and shows it once to copy. Whoever holds it sees two tools,
+  `run_module_action` and `get_action_schema`, and only for the modules that declared the **same**
+  secret name — so two modules that share a helper share one key. The usual ladder applies:
+  `get_action_schema(module, action)` before the call, valid for 30 minutes.
+- **`upload`** — your module may hand out upload addresses with `_uploadSlots` (table above). The
+  helper POSTs the file as the raw body to the address, unchanged, with `Content-Type` and
+  optionally `X-Content-SHA256` (lowercase hex). The framework checks signature (403), expiry
+  (410), size (413, `maxBytes`, at most 50MB), type (415, `types`) and hash (400), stores the file
+  in the media store and runs your `action` with `{slot, media: {url, slug, bytes, contentType}}`
+  — declare `slot` and `media` in your input. The same file posted again answers with the first
+  result; a different file at the same address answers 409. If your action fails, the file stays
+  stored and the sender gets 502 — the same file again retries only your action.
+- **`publicStatus`** — `GET /api/module-status/<module>` answers with your action's `data`, no key,
+  for a watcher that cannot hold one. Put nothing in that `data` you would not print on a sign:
+  it is public. One answer is reused for 10 seconds.
 
 ## Reusable 5 rules (user/modules/*)
 

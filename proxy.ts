@@ -131,6 +131,9 @@ export async function proxy(request: NextRequest) {
   // with no declaration has no secret to match. The old /api/telegram/webhook route is gone — this line used to name it, and
   // nothing let /api/hooks/* through, so every update came back 401 before the route ran.
   if (pathname.startsWith('/api/hooks/') && request.method === 'POST') return NextResponse.next();
+  // A module's declared public status (`publicStatus` — e.g. a queue's waiting count). The route answers 404 for a module that
+  // declared none; the Rust side reuses one answer for a few seconds, so knocking here cannot start processes at will.
+  if (pathname.startsWith('/api/module-status/') && request.method === 'GET') return NextResponse.next();
   // 사이트 소유권 인증 파일 — Google/AdSense/Naver/Bing crawler 가 토큰 없이 접근.
   // (next.config.mjs rewrites 로 /:file.txt|html|xml → /api/verifications/:file 라우팅)
   if (pathname.startsWith('/api/verifications/') && request.method === 'GET') return NextResponse.next();
@@ -169,7 +172,9 @@ export const config = {
   matcher: [
     '/admin/:path*',
     '/login',
-    '/api/:path*',
+    // Every API path except /api/upload/: this proxy keeps at most 10MB of a request body and cuts the rest
+    // (Next `proxyClientMaxBodySize`), which would cut every larger upload. That route checks its own signature.
+    '/api/((?!upload/).*)',
     // 페이지 라우트 — _next, /static, 파일 확장자 (favicon.ico, *.png 등) 제외
     '/((?!_next/|api/|.*\\.[a-z0-9]+$).*)',
   ],

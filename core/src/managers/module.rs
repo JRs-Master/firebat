@@ -24,6 +24,14 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use crate::vault_keys::vk_module_settings;
 
+// Doors from outside that do not hold the admin key: mcpAccess · upload slots · publicStatus.
+#[path = "module_upload.rs"]
+mod upload;
+pub use upload::{
+    parse_mcp_access_secret, parse_public_status_action, parse_upload_decl, valid_slot, UploadDecl,
+    UploadRefusal, UPLOAD_HARD_MAX_BYTES,
+};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemEntry {
@@ -1248,6 +1256,12 @@ impl ModuleManager {
         // it writes to its own data/ scratch and declares `_mediaImport`; the framework carries.
         if result.success {
             self.export_declared_media(module_name, &mut result).await;
+        }
+
+        // Upload addresses the module asked for (`_uploadSlots`) — signed here, so the module never
+        // holds the key and the caller receives addresses it can post to as they are.
+        if result.success {
+            self.issue_declared_upload_slots(module_name, config.as_ref(), &mut result);
         }
 
         Ok(result)

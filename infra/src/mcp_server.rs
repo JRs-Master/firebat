@@ -316,22 +316,26 @@ pub struct TokenQuery {
 /// `(token, is_model_turn)` — the second half says who is calling: the internal LLM token and a
 /// hub turn token are a model turn's own tool loop; an API token is an external client. Card
 /// creation uses this to tell, at birth, whether a conversation will come to claim the card.
-fn verify_token(
-    state: &Arc<McpServerState>,
-    headers: &HeaderMap,
-    query_token: Option<&str>,
-) -> Result<(String, bool), StatusCode> {
+/// The token a request presents — the Bearer header first, else `?token=`.
+fn presented_token<'a>(headers: &'a HeaderMap, query_token: Option<&'a str>) -> &'a str {
     let header_token = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|a| a.strip_prefix("Bearer "))
         .unwrap_or("");
-    // 헤더 우선, 없으면 `?token=` 쿼리 fallback.
-    let token = if !header_token.is_empty() {
+    if !header_token.is_empty() {
         header_token
     } else {
         query_token.unwrap_or("").trim()
-    };
+    }
+}
+
+fn verify_token(
+    state: &Arc<McpServerState>,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Result<(String, bool), StatusCode> {
+    let token = presented_token(headers, query_token);
     if token.is_empty() {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -367,18 +371,103 @@ fn verify_token(
     Err(StatusCode::UNAUTHORIZED)
 }
 
+/// Tools a module key (`mcpAccess`) reaches — the executor and the schema rung it needs first.
+/// Nothing that lists, searches or touches anything outside the modules that declared the key.
+const MODULE_KEY_TOOLS: &[&str] = &[sysmod_surface::MODULE_EXEC_TOOL, "get_action_schema"];
+
+/// A presented token that is a module key: `(token, modules it opens)`.
+async fn module_key(
+    state: &Arc<McpServerState>,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Option<(String, Vec<String>)> {
+    let token = presented_token(headers, query_token);
+    let mm = state.module_manager.as_ref()?;
+    let modules = mm.mcp_key_modules(token).await;
+    (!modules.is_empty()).then(|| (token.to_string(), modules))
+}
+
+/// Why a module key may not make this call, or `None` when it may.
+fn module_key_refusal(name: &str, args: &Value, modules: &[String]) -> Option<String> {
+    let module = args.get("module").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    if MODULE_KEY_TOOLS.contains(&name) && modules.iter().any(|m| m == module) {
+        return None;
+    }
+    Some(format!(
+        "This key opens {} through {} only.",
+        modules.join(", "),
+        MODULE_KEY_TOOLS.join(" and ")
+    ))
+}
+
+/// `scheme://host` the caller reached, from the proxy headers. `None` when there is no forwarded
+/// host — then upload addresses stay relative.
+fn request_origin(headers: &HeaderMap) -> Option<String> {
+    let first = |k: &str| {
+        headers
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let host = first("x-forwarded-host")?;
+    if !host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+    {
+        return None;
+    }
+    let proto = match first("x-forwarded-proto").as_deref() {
+        Some("http") => "http",
+        _ => "https",
+    };
+    Some(format!("{proto}://{host}"))
+}
+
+/// Upload addresses a module issued (`data.uploadUrls`) are relative; the caller gets them whole.
+fn absolutize_upload_urls(v: &mut Value, origin: &str) {
+    match v {
+        Value::Object(map) => {
+            for (k, child) in map.iter_mut() {
+                if k == "uploadUrls" {
+                    if let Value::Object(urls) = child {
+                        for u in urls.values_mut() {
+                            if let Value::String(s) = u {
+                                if s.starts_with("/api/upload/") {
+                                    *s = format!("{origin}{s}");
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    absolutize_upload_urls(child, origin);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| absolutize_upload_urls(x, origin)),
+        _ => {}
+    }
+}
+
 async fn handle_rpc(
     State(state): State<Arc<McpServerState>>,
     axum::extract::Query(q): axum::extract::Query<TokenQuery>,
     headers: HeaderMap,
     Json(req): Json<JsonRpcRequest>,
 ) -> impl IntoResponse {
-    let (token, is_turn) = match verify_token(&state, &headers, q.token.as_deref()) {
-        Ok(t) => t,
-        Err(status) => {
-            return (status, Json(serde_json::json!({"error": "unauthorized"}))).into_response()
-        }
+    // `key_modules` = Some when the caller holds a module key: it sees and calls only those modules.
+    let (token, is_turn, key_modules) = match verify_token(&state, &headers, q.token.as_deref()) {
+        Ok((t, turn)) => (t, turn, None),
+        Err(status) => match module_key(&state, &headers, q.token.as_deref()).await {
+            Some((t, modules)) => (t, false, Some(modules)),
+            None => {
+                return (status, Json(serde_json::json!({"error": "unauthorized"}))).into_response()
+            }
+        },
     };
+    let origin = request_origin(&headers);
     if req.jsonrpc != "2.0" {
         return rpc_error(req.id.unwrap_or(Value::Null), -32600, "Invalid Request");
     }
@@ -419,6 +508,9 @@ async fn handle_rpc(
             let mut items: Vec<ToolListItem> = Vec::with_capacity(tools.len());
             for t in tools.values() {
                 if !is_tool_visible(&state, &t.name) {
+                    continue;
+                }
+                if key_modules.is_some() && !MODULE_KEY_TOOLS.contains(&t.name.as_str()) {
                     continue;
                 }
                 items.push(ToolListItem {
@@ -491,8 +583,20 @@ async fn handle_rpc(
                 }];
                 return rpc_success(id, serde_json::json!({ "content": content, "isError": true }));
             }
+            if let Some(modules) = key_modules.as_deref() {
+                if let Some(msg) = module_key_refusal(&name, &args, modules) {
+                    let content = vec![ContentBlock {
+                        block_type: "text",
+                        text: serde_json::json!({ "error": msg }).to_string(),
+                    }];
+                    return rpc_success(id, serde_json::json!({ "content": content, "isError": true }));
+                }
+            }
             match gated_tool_call(&state, &name, args, &handler, &token).await {
-                Ok(result) => {
+                Ok(mut result) => {
+                    if let Some(o) = origin.as_deref() {
+                        absolutize_upload_urls(&mut result, o);
+                    }
                     let text = serde_json::to_string(&result).unwrap_or_else(|_| "null".to_string());
                     let content = vec![ContentBlock {
                         block_type: "text",
@@ -810,7 +914,9 @@ async fn handle_sse(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     if let Err(status) = verify_token(&state, &headers, q.token.as_deref()) {
-        return (status, "unauthorized").into_response();
+        if module_key(&state, &headers, q.token.as_deref()).await.is_none() {
+            return (status, "unauthorized").into_response();
+        }
     }
     // SSE streaming — 추후 도입 (listChanged 알림 등).
     // 현재는 빈 응답 (Claude CLI 의 long-polling 형 streamable HTTP 호환 위해 200 응답만).
@@ -909,11 +1015,93 @@ async fn handle_module_asset(
     module_asset_not_found(&headers)
 }
 
+/// Body cap on the upload route — above every module's own limit, so an oversize file is answered
+/// by the module's declaration (413 with its number) rather than cut off here.
+const UPLOAD_ROUTE_BODY_LIMIT: usize = 64 * 1024 * 1024;
+
+#[derive(serde::Deserialize)]
+pub struct UploadQuery {
+    pub exp: Option<i64>,
+    pub sig: Option<String>,
+}
+
+fn json_status(status: u16, body: Value) -> axum::response::Response {
+    (
+        StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        [("cache-control", "no-store")],
+        Json(body),
+    )
+        .into_response()
+}
+
+/// `POST /upload/:module/:slot?exp=&sig=` — a file posted to an address a module handed out
+/// (`_uploadSlots`). No token: the signature in the address is the permission.
+async fn handle_upload(
+    State(state): State<Arc<McpServerState>>,
+    axum::extract::Path((module, slot)): axum::extract::Path<(String, String)>,
+    axum::extract::Query(q): axum::extract::Query<UploadQuery>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> axum::response::Response {
+    let Some(mm) = state.module_manager.as_ref() else {
+        return json_status(503, serde_json::json!({"success": false, "error": "modules are not wired on this server"}));
+    };
+    let (Some(exp), Some(sig)) = (q.exp, q.sig.as_deref()) else {
+        return json_status(
+            403,
+            serde_json::json!({"success": false, "error": "exp and sig are required — post to the address exactly as the module handed it out"}),
+        );
+    };
+    let content_type = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let sha = headers
+        .get("x-content-sha256")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    match mm
+        .accept_upload(&module, &slot, exp, sig, &content_type, sha.as_deref(), body.to_vec())
+        .await
+    {
+        Ok(v) => {
+            tracing::info!(target: "upload", "upload accepted {module}/{slot}");
+            json_status(200, v)
+        }
+        Err(r) => {
+            tracing::info!(target: "upload", "upload refused {module}/{slot} {}: {}", r.status, r.error);
+            json_status(r.status, serde_json::json!({"success": false, "error": r.error}))
+        }
+    }
+}
+
+/// `GET /module-status/:module` — the output of a module's declared `publicStatus` action. No
+/// token; a module without the declaration answers 404.
+async fn handle_module_status(
+    State(state): State<Arc<McpServerState>>,
+    axum::extract::Path(module): axum::extract::Path<String>,
+) -> axum::response::Response {
+    let Some(mm) = state.module_manager.as_ref() else {
+        return json_status(503, serde_json::json!({"error": "status unavailable"}));
+    };
+    match mm.public_status(&module).await {
+        Ok(v) => json_status(200, v),
+        Err(404) => json_status(404, serde_json::json!({"error": "no public status here"})),
+        Err(code) => json_status(code, serde_json::json!({"error": "status unavailable"})),
+    }
+}
+
 /// MCP HTTP server router.
 pub fn build_router(state: Arc<McpServerState>) -> Router {
     Router::new()
         .route("/mcp", post(handle_rpc).get(handle_sse))
         .route("/module-assets/:module/:file", get(handle_module_asset))
+        .route(
+            "/upload/:module/:slot",
+            post(handle_upload).layer(axum::extract::DefaultBodyLimit::max(UPLOAD_ROUTE_BODY_LIMIT)),
+        )
+        .route("/module-status/:module", get(handle_module_status))
         .with_state(state)
 }
 
@@ -3094,5 +3282,185 @@ mod parity_tests {
         fn list_keys_by_prefix(&self, _prefix: &str) -> Vec<String> {
             Vec::new()
         }
+    }
+}
+
+/// The three doors a module can open to the outside without the admin key — `mcpAccess`,
+/// `upload` / `_uploadSlots`, `publicStatus` — over the real storage adapter in a temp workspace.
+/// Everything up to the media store and the module run is exercised; those two need a store and
+/// a sandboxed process and are left to the live test.
+#[cfg(test)]
+mod module_door_tests {
+    use super::*;
+    use std::sync::Mutex as StdMutex;
+
+    struct MemVault(StdMutex<HashMap<String, String>>);
+    impl IVaultPort for MemVault {
+        fn get_secret(&self, key: &str) -> Option<String> {
+            self.0.lock().unwrap().get(key).cloned()
+        }
+        fn set_secret(&self, key: &str, value: &str) -> bool {
+            self.0.lock().unwrap().insert(key.to_string(), value.to_string());
+            true
+        }
+        fn delete_secret(&self, key: &str) -> bool {
+            self.0.lock().unwrap().remove(key).is_some()
+        }
+        fn list_keys(&self) -> Vec<String> {
+            self.0.lock().unwrap().keys().cloned().collect()
+        }
+        fn list_keys_by_prefix(&self, prefix: &str) -> Vec<String> {
+            self.0.lock().unwrap().keys().filter(|k| k.starts_with(prefix)).cloned().collect()
+        }
+    }
+
+    /// A workspace holding one user module `door` with the given config.
+    fn workspace(tag: &str, config: Value) -> (std::path::PathBuf, Arc<ModuleManager>, Arc<MemVault>) {
+        let dir = std::env::temp_dir().join(format!("fb-door-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("user/modules/door")).unwrap();
+        std::fs::write(dir.join("user/modules/door/config.json"), config.to_string()).unwrap();
+        let vault = Arc::new(MemVault(StdMutex::new(HashMap::new())));
+        let mm = Arc::new(ModuleManager::new(
+            Arc::new(crate::adapters::sandbox::ProcessSandboxAdapter::new(dir.clone())),
+            Arc::new(crate::adapters::storage::LocalStorageAdapter::new(&dir)),
+            vault.clone(),
+        ));
+        (dir, mm, vault)
+    }
+
+    fn sig_of(path: &str) -> String {
+        path.rsplit("sig=").next().unwrap().to_string()
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+    }
+
+    fn sha_hex(b: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(b))
+    }
+
+    #[tokio::test]
+    async fn upload_refusals_say_which_rule() {
+        let (dir, mm, _) = workspace(
+            "refuse",
+            serde_json::json!({"name": "door", "runtime": "python",
+                "upload": {"action": "uploaded", "maxBytes": 10, "types": ["image/png"]}}),
+        );
+        let exp = now() + 600;
+        let sig = sig_of(&mm.upload_path("door", "s1", exp));
+        let png = b"0123456789".to_vec();
+        let status = |r: Result<Value, firebat_core::managers::module::UploadRefusal>| {
+            r.err().map(|e| e.status).unwrap_or(200)
+        };
+
+        assert_eq!(status(mm.accept_upload("nodoor", "s1", exp, &sig, "image/png", None, png.clone()).await), 404);
+        assert_eq!(status(mm.accept_upload("door", "s1", exp, "00", "image/png", None, png.clone()).await), 403);
+        // A signature is bound to its slot and its expiry, not just the module.
+        assert_eq!(status(mm.accept_upload("door", "s2", exp, &sig, "image/png", None, png.clone()).await), 403);
+        assert_eq!(status(mm.accept_upload("door", "s1", exp + 1, &sig, "image/png", None, png.clone()).await), 403);
+        assert_eq!(
+            status(mm.accept_upload("door", "s1", exp, &sig, "image/png", Some(&"0".repeat(64)), png.clone()).await),
+            400
+        );
+        let past = now() - 5;
+        let past_sig = sig_of(&mm.upload_path("door", "s1", past));
+        assert_eq!(status(mm.accept_upload("door", "s1", past, &past_sig, "image/png", None, png.clone()).await), 410);
+        assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "image/png", None, b"01234567890".to_vec()).await), 413);
+        assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "image/jpeg", None, png.clone()).await), 415);
+        assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "", None, png.clone()).await), 415);
+        // Everything passes; no media store is wired in this workspace — and the address takes
+        // the hash in either case and the type with parameters.
+        assert_eq!(
+            status(mm.accept_upload("door", "s1", exp, &sig.to_uppercase(), "Image/PNG; x=1", Some(&sha_hex(&png).to_uppercase()), png.clone()).await),
+            503
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn the_same_file_again_gets_the_first_answer_and_another_file_a_conflict() {
+        let (dir, mm, _) = workspace(
+            "replay",
+            serde_json::json!({"name": "door", "runtime": "python", "upload": {"action": "uploaded"}}),
+        );
+        let body = b"video bytes".to_vec();
+        let first = serde_json::json!({"success": true, "media": {"url": "/user/media/x.mp4"}});
+        std::fs::create_dir_all(dir.join("data/uploads/door")).unwrap();
+        std::fs::write(
+            dir.join("data/uploads/door/s1.json"),
+            serde_json::json!({"sha256": sha_hex(&body), "done": true, "response": first}).to_string(),
+        )
+        .unwrap();
+        // Expired by now — a retry of a finished upload still gets its answer.
+        let exp = now() - 60;
+        let sig = sig_of(&mm.upload_path("door", "s1", exp));
+        let again = mm.accept_upload("door", "s1", exp, &sig, "video/mp4", None, body.clone()).await;
+        assert_eq!(again.unwrap(), first);
+        let other = mm.accept_upload("door", "s1", exp, &sig, "video/mp4", None, b"other".to_vec()).await;
+        assert_eq!(other.unwrap_err().status, 409);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_module_key_opens_the_modules_that_declared_it() {
+        let (dir, mm, vault) = workspace(
+            "key",
+            serde_json::json!({"name": "door", "runtime": "python", "mcpAccess": {"secret": "DOOR_KEY"}}),
+        );
+        let key = "0123456789abcdef0123456789abcdef";
+        assert!(mm.mcp_key_modules(key).await.is_empty(), "no value issued yet → opens nothing");
+        vault.set_secret("user:DOOR_KEY", key);
+        assert_eq!(mm.mcp_key_modules(key).await, vec!["door".to_string()]);
+        assert!(mm.mcp_key_modules("0123456789abcdef0123456789abcdee").await.is_empty());
+        assert!(mm.mcp_key_modules("").await.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn public_status_needs_the_declaration() {
+        let (dir, mm, _) =
+            workspace("status", serde_json::json!({"name": "door", "runtime": "python"}));
+        assert_eq!(mm.public_status("door").await.unwrap_err(), 404);
+        assert_eq!(mm.public_status("../door").await.unwrap_err(), 404);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_module_key_reaches_its_modules_through_two_tools_only() {
+        let mods = vec!["muse".to_string(), "hotdeal".to_string()];
+        let args = |m: &str| serde_json::json!({"module": m, "action": "list"});
+        assert!(module_key_refusal("run_module_action", &args("muse"), &mods).is_none());
+        assert!(module_key_refusal("get_action_schema", &args("hotdeal"), &mods).is_none());
+        assert!(module_key_refusal("run_module_action", &args("upbit-trade"), &mods).is_some());
+        assert!(module_key_refusal("run_module_action", &serde_json::json!({}), &mods).is_some());
+        assert!(module_key_refusal("save_page", &args("muse"), &mods).is_some());
+        assert!(module_key_refusal("sysmod_muse", &args("muse"), &mods).is_some());
+    }
+
+    #[test]
+    fn upload_addresses_become_whole_on_the_host_the_caller_reached() {
+        let mut h = HeaderMap::new();
+        assert_eq!(request_origin(&h), None);
+        h.insert("x-forwarded-host", "firebat.co.kr".parse().unwrap());
+        assert_eq!(request_origin(&h).as_deref(), Some("https://firebat.co.kr"));
+        h.insert("x-forwarded-proto", "http".parse().unwrap());
+        assert_eq!(request_origin(&h).as_deref(), Some("http://firebat.co.kr"));
+        h.insert("x-forwarded-host", "evil.com/path".parse().unwrap());
+        assert_eq!(request_origin(&h), None);
+
+        let mut v = serde_json::json!({"success": true, "data": {
+            "uploadUrls": {"r1": "/api/upload/muse/r1?exp=1&sig=ab", "r2": "https://x/y"},
+            "note": "/api/upload/muse/r1"
+        }});
+        absolutize_upload_urls(&mut v, "https://firebat.co.kr");
+        assert_eq!(v["data"]["uploadUrls"]["r1"], "https://firebat.co.kr/api/upload/muse/r1?exp=1&sig=ab");
+        assert_eq!(v["data"]["uploadUrls"]["r2"], "https://x/y");
+        assert_eq!(v["data"]["note"], "/api/upload/muse/r1");
     }
 }
