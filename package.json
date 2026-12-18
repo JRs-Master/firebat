@@ -57,5 +57,8 @@
     "dompurify": "^3.5.1",
     "katex": "$katex",
     "postcss": "$postcss"
+  },
+  "allowScripts": {
+    "@bufbuild/buf": false
   }
 }
