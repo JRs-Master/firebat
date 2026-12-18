@@ -2514,10 +2514,10 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
   // that replaces its thinking row and gains its copy/share row, a card that loads, a thread
   // answer, the keyboard shrinking the list. Count-based following (useChat) only sees a new
   // message, so a finished answer used to end below the composer until scrolled by hand.
-  // Following stops once the newest question is a third of the way down the view (the owner's
-  // pick over the very top): a long answer then fills the view below its question and is read
-  // from its start, by hand from there on. A reader who has gone past that point (read down to
-  // the end) is followed to the bottom again.
+  // An answer that fits on the screen with its question is followed to the end; once it no
+  // longer fits, the view stays where it is, so a long answer is read from its start, by hand
+  // from there on. A reader who has scrolled the question away (read down to the end) is
+  // followed to the bottom again.
   const listObserverRef = useRef<ResizeObserver | null>(null);
   const chatContentRef = useCallback((node: HTMLDivElement | null) => {
     listObserverRef.current?.disconnect();
@@ -2529,13 +2529,11 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
       const bottom = el.scrollHeight - el.clientHeight;
       const asks = node.querySelectorAll<HTMLElement>('[data-msg-user]');
       const ask = asks[asks.length - 1];
-      let target = bottom;
       if (ask) {
-        const askTop = ask.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
-          - Math.round(el.clientHeight / 3);
-        if (el.scrollTop <= askTop + 2) target = Math.min(bottom, askTop);
+        const askTop = ask.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 16;
+        if (el.scrollTop <= askTop + 2 && bottom > askTop) return;
       }
-      if (target > el.scrollTop) el.scrollTop = target;
+      if (bottom > el.scrollTop) el.scrollTop = bottom;
     });
     ro.observe(node);
     if (node.parentElement) ro.observe(node.parentElement);
