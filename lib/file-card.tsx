@@ -347,7 +347,10 @@ export function ProducedFileStrip({ files, bodyText, shownAddresses, renderImage
   return (
     <div className="not-prose flex flex-col gap-2">
       {shown}
-      {downloads.length > 0 && <div className="flex flex-wrap gap-2">{downloads}</div>}
+      {/* Several download cards share one width, two to a row, whatever their names; one card
+          keeps its own width. */}
+      {downloads.length === 1 && <div className="flex">{downloads}</div>}
+      {downloads.length > 1 && <div className="grid grid-cols-2 gap-2 max-w-3xl">{downloads}</div>}
     </div>
   );
 }

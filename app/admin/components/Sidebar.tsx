@@ -1357,11 +1357,13 @@ export function Sidebar({
                   }`}
                 >
                   {/* The partner's icon as a mask, so it takes the row's colour the way the speech
-                      bubble below does — grey, blue when open — at the bubble's 12px. */}
+                      bubble below does — grey, blue when open. 13px, because a ghost is narrower
+                      than a bubble: at 12px it drew 9x11 against the bubble's 11x10.5 and read
+                      smaller; 13px draws 10x12. */}
                   {p.icon
                     ? <span
                         aria-hidden
-                        className={`mt-0.5 shrink-0 w-3 h-3 ${active ? 'bg-blue-500' : 'bg-slate-400'}`}
+                        className={`mt-0.5 shrink-0 w-[13px] h-[13px] ${active ? 'bg-blue-500' : 'bg-slate-400'}`}
                         style={{
                           WebkitMask: `url("${p.icon}") center / contain no-repeat`,
                           mask: `url("${p.icon}") center / contain no-repeat`,
