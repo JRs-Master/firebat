@@ -137,7 +137,7 @@ State lives in your `data/` files; everything situational arrives injected.
 |---|---|
 | `_call` | the endpoint row for the action being run — see below |
 | `account` | the resolved account alias, when the module declares `accounts` |
-| `_cacheKey` / `_cacheMeta` | auto-cache of the main array/string in your reply |
+| `_cacheKey` / `_cacheMeta` | auto-cache of the main array/string in your reply — never a key starting with `_` (a channel the framework reads), and nothing is cut for a caller on a module key (`mcpAccess`), which has no `cache_read` |
 | `_recall` | facts and lessons, when the module declares `recall` |
 | `FIREBAT_TZ` env | the operator's timezone |
 | `FIREBAT_UNATTENDED=1` env | nobody is waiting — a scheduled run, not a chat |

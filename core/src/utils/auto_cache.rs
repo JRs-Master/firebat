@@ -19,6 +19,30 @@ const TEXT_CACHE_THRESHOLD: usize = 8000;
 const TEXT_PREVIEW_CHARS: usize = 1500;
 const AUTO_CACHE_MAX_DEPTH: usize = 4;
 
+tokio::task_local! {
+    /// Set while serving a caller that cannot reach the cache. An outside program on a module key
+    /// sees `run_module_action` and `get_action_schema` and nothing else, so `cache_read` is not
+    /// there for it.
+    static NO_CACHE_READER: ();
+}
+
+/// Serve `fut` for a caller that has no cache tools: every row and every text stays inline.
+///
+/// A preview is a preview only when the rest is one `cache_read` away. For this caller the
+/// preview is the whole of what arrives and the cut part is simply gone — the five-row rule that
+/// protects a model's context was cutting Muse's inbox (2026-12-18: three messages carried 30
+/// upload addresses and five arrived; the other 25 are signed, so the client cannot rebuild them).
+/// The key is still attached, the same as for a pipeline step.
+pub async fn for_caller_without_cache<F: std::future::Future>(fut: F) -> F::Output {
+    NO_CACHE_READER.scope((), fut).await
+}
+
+/// Whether the caller this task serves can page the cache — false only inside
+/// [`for_caller_without_cache`].
+pub fn caller_reads_cache() -> bool {
+    NO_CACHE_READER.try_with(|_| ()).is_err()
+}
+
 /// How much text goes in one row when a line is too long to be a row by itself.
 ///
 /// Line-per-row is right for documents that have lines. A fetched web page frequently is ONE
@@ -69,8 +93,12 @@ fn collect_cache_candidates(
     strings: &mut Vec<(Vec<String>, usize)>,
 ) {
     for (k, v) in obj {
-        // 예약 필드는 캐시 대상 아님 (명시 envelope 잔재 / 기 주입 메타)
-        if k == "_cacheKey" || k == "_cacheMeta" || k == "_cache" {
+        // A key that starts with `_` is a framework channel — `_uploadSlots`, `_mediaPending`,
+        // `_mediaImport`, `_prepare`, and this file's own `_cacheKey` / `_cacheMeta` / `_cache`.
+        // The framework reads it after the run; it is not data for a model to preview, and cutting
+        // it cuts what the framework does with it (2026-12-18: thirty `_uploadSlots` became five
+        // upload addresses). One rule rather than a list, so a channel added later is covered.
+        if k.starts_with('_') {
             continue;
         }
         path.push(k.clone());
@@ -146,6 +174,7 @@ pub fn apply_auto_cache_opts(
     cache_whole: bool,
     cache_whole_note: Option<&str>,
 ) -> serde_json::Value {
+    let keep_full_rows = keep_full_rows || !caller_reads_cache();
     let mut obj = match data.as_object().cloned() {
         Some(o) => o,
         None => return data,
@@ -332,7 +361,9 @@ pub fn apply_auto_cache_opts(
             None,
         ) {
             Ok(key) => {
-                let truncated = total_chars >= TEXT_CACHE_THRESHOLD;
+                // Kept whole for the same readers as rows: a pipeline step, or a caller with no
+                // cache tools — for them the preview is all there is.
+                let truncated = total_chars >= TEXT_CACHE_THRESHOLD && !keep_full_rows;
                 if truncated {
                     let mut preview: String = full.chars().take(TEXT_PREVIEW_CHARS).collect();
                     preview.push('…');
@@ -459,6 +490,75 @@ pub fn apply_auto_cache_opts(
 mod tests {
     use super::*;
 
+    fn cache_in(dir: &std::path::Path) -> SysmodCacheAdapter {
+        SysmodCacheAdapter::new(dir.join("cache")).unwrap()
+    }
+
+    #[test]
+    fn a_framework_channel_is_never_cut() {
+        // Muse's inbox, 2026-12-18: three messages, ten upload slots each. The slots were the
+        // largest array, so the preview rule kept five and the framework issued five addresses.
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = cache_in(tmp.path());
+        let slots: Vec<serde_json::Value> = (0..30)
+            .map(|i| serde_json::json!({"slot": format!("m-f{i}")}))
+            .collect();
+        let data = serde_json::json!({
+            "messages": [{"id": "m1"}, {"id": "m2"}, {"id": "m3"}],
+            "_uploadSlots": slots,
+        });
+        let out = apply_auto_cache(data, &cache, "muse", "inbox");
+        assert_eq!(out["_uploadSlots"].as_array().unwrap().len(), 30);
+        assert_eq!(
+            out["_cacheMeta"]["fieldName"], "messages",
+            "the data array is the one cached"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_caller_without_cache_tools_gets_every_row_and_all_the_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = cache_in(tmp.path());
+        let rows: Vec<serde_json::Value> = (0..40).map(|i| serde_json::json!({"i": i})).collect();
+        let long = "가".repeat(9_000);
+
+        let cut = apply_auto_cache(
+            serde_json::json!({"history": rows.clone()}),
+            &cache,
+            "muse",
+            "inbox",
+        );
+        assert_eq!(
+            cut["history"].as_array().unwrap().len(),
+            AUTO_CACHE_PREVIEW,
+            "a model is cut"
+        );
+
+        let (whole, text) = for_caller_without_cache(async {
+            (
+                apply_auto_cache(
+                    serde_json::json!({"history": rows}),
+                    &cache,
+                    "muse",
+                    "inbox",
+                ),
+                apply_auto_cache(
+                    serde_json::json!({"text": long.clone()}),
+                    &cache,
+                    "muse",
+                    "get",
+                ),
+            )
+        })
+        .await;
+        assert_eq!(whole["history"].as_array().unwrap().len(), 40);
+        assert_eq!(whole["_cacheMeta"]["truncated"], false);
+        assert!(whole["_cacheKey"].is_string(), "the key is still attached");
+        assert_eq!(text["text"].as_str().unwrap().chars().count(), 9_000);
+        assert_eq!(text["_cacheMeta"]["truncated"], false);
+        assert!(caller_reads_cache(), "the scope ends with the call");
+    }
+
     #[test]
     fn a_document_with_lines_keeps_one_row_per_line() {
         let text = (1..=40)
@@ -504,6 +604,9 @@ mod tests {
         let (rows, lines) = text_rows("first\n\n\nfourth");
         assert_eq!(lines, 2);
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[1]["line"], 4, "the gap is kept so positions stay right");
+        assert_eq!(
+            rows[1]["line"], 4,
+            "the gap is kept so positions stay right"
+        );
     }
 }

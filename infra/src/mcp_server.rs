@@ -592,7 +592,15 @@ async fn handle_rpc(
                     return rpc_success(id, serde_json::json!({ "content": content, "isError": true }));
                 }
             }
-            match gated_tool_call(&state, &name, args, &handler, &token).await {
+            let call = gated_tool_call(&state, &name, args, &handler, &token);
+            // A module key reaches two tools and `cache_read` is not one of them, so a response
+            // cut to a preview would be cut for good — this caller gets its rows whole.
+            let outcome = if key_modules.is_some() {
+                firebat_core::utils::auto_cache::for_caller_without_cache(call).await
+            } else {
+                call.await
+            };
+            match outcome {
                 Ok(mut result) => {
                     if let Some(o) = origin.as_deref() {
                         absolutize_upload_urls(&mut result, o);
