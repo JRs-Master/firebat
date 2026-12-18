@@ -1356,11 +1356,17 @@ export function Sidebar({
                     active ? 'bg-blue-50 border-blue-100' : 'border-transparent hover:bg-slate-100'
                   }`}
                 >
-                  {/* The icon art fills about two thirds of its box, so it is drawn at 16px to weigh
-                      what the 12px speech bubble weighs; the negative margin keeps it in the bubble's
-                      12px of row width, so the name lines up with the conversation titles below. */}
+                  {/* The partner's icon as a mask, so it takes the row's colour the way the speech
+                      bubble below does — grey, blue when open — at the bubble's 12px. */}
                   {p.icon
-                    ? <img src={p.icon} alt="" className="mt-0.5 shrink-0 w-4 h-4 -mx-0.5" />
+                    ? <span
+                        aria-hidden
+                        className={`mt-0.5 shrink-0 w-3 h-3 ${active ? 'bg-blue-500' : 'bg-slate-400'}`}
+                        style={{
+                          WebkitMask: `url("${p.icon}") center / contain no-repeat`,
+                          mask: `url("${p.icon}") center / contain no-repeat`,
+                        }}
+                      />
                     : <Sparkles size={12} className={`mt-0.5 shrink-0 ${active ? 'text-blue-500' : 'text-slate-400'}`} />}
                   <div className="flex-1 min-w-0">
                     <p className={`text-[12px] font-semibold truncate ${active ? 'text-blue-700' : 'text-slate-700'}`}>{p.name}</p>
