@@ -1323,7 +1323,7 @@ function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onAp
     // Files the owner sent along (a talk thread keeps them) — the same strip an answer's files get.
     const sent = producedFilesOf(msg);
     return (
-      <div className="flex w-full gap-4 items-start justify-end">
+      <div data-msg-user="" className="flex w-full gap-4 items-start justify-end">
         <div className="flex flex-col gap-2 max-w-[75%] items-end">
           {msg.image && (
             <img src={msg.image} alt="첨부 이미지" className="max-w-[240px] max-h-[180px] rounded-2xl border border-slate-600 shadow-md object-cover" />
@@ -2510,10 +2510,14 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
       if (el) el.scrollTop = el.scrollHeight;
     });
   }, [talkMessages, talkWith, chatContainerRef, isNearBottomRef]);
-  // A reader at the bottom stays at the bottom while the page changes size under them: an answer
+  // A reader at the bottom is taken along while the page changes size under them: an answer
   // that replaces its thinking row and gains its copy/share row, a card that loads, a thread
   // answer, the keyboard shrinking the list. Count-based following (useChat) only sees a new
   // message, so a finished answer used to end below the composer until scrolled by hand.
+  // Following stops once the newest question is a third of the way down the view (the owner's
+  // pick over the very top): a long answer then fills the view below its question and is read
+  // from its start, by hand from there on. A reader who has gone past that point (read down to
+  // the end) is followed to the bottom again.
   const listObserverRef = useRef<ResizeObserver | null>(null);
   const chatContentRef = useCallback((node: HTMLDivElement | null) => {
     listObserverRef.current?.disconnect();
@@ -2521,7 +2525,17 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
     if (!node || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       const el = chatContainerRef.current;
-      if (el && isNearBottomRef.current) el.scrollTop = el.scrollHeight;
+      if (!el || !isNearBottomRef.current) return;
+      const bottom = el.scrollHeight - el.clientHeight;
+      const asks = node.querySelectorAll<HTMLElement>('[data-msg-user]');
+      const ask = asks[asks.length - 1];
+      let target = bottom;
+      if (ask) {
+        const askTop = ask.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+          - Math.round(el.clientHeight / 3);
+        if (el.scrollTop <= askTop + 2) target = Math.min(bottom, askTop);
+      }
+      if (target > el.scrollTop) el.scrollTop = target;
     });
     ro.observe(node);
     if (node.parentElement) ro.observe(node.parentElement);
