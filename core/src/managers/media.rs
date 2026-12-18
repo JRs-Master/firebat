@@ -408,6 +408,7 @@ fn ext_from_hint_for_opaque(hint: Option<&str>, binary: &[u8]) -> Option<&'stati
         "xml" if binary.iter().take(16).any(|b| *b == b'<') => Some("xml"),
         "mid" | "midi" if binary.starts_with(b"MThd") => Some("mid"),
         "mp4" | "m4v" if binary.len() > 8 && &binary[4..8] == b"ftyp" => Some("mp4"),
+        "mov" if binary.len() > 8 && &binary[4..8] == b"ftyp" => Some("mov"),
         // LRC is plain text whose only signature is its timestamp/metadata tags — the same
         // take-16 leniency the XML rows get (BOM or a blank line may precede the first tag).
         "lrc" if binary.iter().take(16).any(|b| *b == b'[') => Some("lrc"),
@@ -466,8 +467,8 @@ fn is_audio_content_type(content_type: &str) -> bool {
 /// video/mp4 through the door (the motion module's render) fell past every family and
 /// was stored as `.bin` — served as octet-stream, browsers download instead of playing.
 ///
-/// The `ftyp` box covers both MP4 video and M4A audio; the major brand separates them
-/// (M4A /M4B  = the audio family's business, everything else = video container). WebM's
+/// The `ftyp` box covers MP4 video, QuickTime and M4A audio; the major brand separates them
+/// (M4A /M4B  = the audio family's business, `qt  ` = QuickTime, everything else = MP4). WebM's
 /// EBML header is likewise shared with audio WebM — a declared video/* claim picking this
 /// branch is what disambiguates, exactly as the audio gate trusts audio/* + EBML.
 fn detect_video_ext(binary: &[u8]) -> Option<&'static str> {
@@ -475,10 +476,13 @@ fn detect_video_ext(binary: &[u8]) -> Option<&'static str> {
         return None;
     }
     if &binary[4..8] == b"ftyp" {
-        if &binary[8..12] == b"M4A " || &binary[8..12] == b"M4B " {
-            return None; // audio-branded — the audio family owns it
-        }
-        return Some("mp4");
+        return match &binary[8..12] {
+            b"M4A " | b"M4B " => None, // audio-branded — the audio family owns it
+            // A QuickTime movie keeps its own name. Stored as .mp4 it was served and downloaded
+            // under a type it is not (2026-12-18: muse uploaded test.mov, it landed as .mp4).
+            b"qt  " => Some("mov"),
+            _ => Some("mp4"),
+        };
     }
     if binary.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return Some("webm");
@@ -2042,6 +2046,11 @@ mod tests {
     fn video_magic_bytes_decide_the_extension() {
         assert_eq!(super::detect_video_ext(b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00"), Some("mp4"));
         assert_eq!(super::detect_video_ext(b"\x00\x00\x00\x20ftypavc1\x00\x00\x00\x00"), Some("mp4"));
+        // QuickTime is its own container name, not MP4.
+        assert_eq!(
+            super::detect_video_ext(b"\x00\x00\x00\x14ftypqt  \x00\x00\x02\x00"),
+            Some("mov")
+        );
         // Audio-branded ftyp stays out of the video family.
         assert_eq!(super::detect_video_ext(b"\x00\x00\x00\x20ftypM4A \x00\x00\x00\x00"), None);
         assert_eq!(
