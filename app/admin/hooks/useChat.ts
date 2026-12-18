@@ -1263,6 +1263,8 @@ export function useChat(aiModel: string, onRefresh: () => void, hubContext?: Use
     attachedImage, setAttachedImage,
     conversations: convMetas, activeConvId,
     chatEndRef, chatContainerRef, handleScroll,
+    // Whether the reader is at the bottom — a talk thread follows new lines by the same rule.
+    isNearBottomRef,
     handleNewConv, handleSelectConv, handleDeleteConv,
     handleSubmit,
     handleApprovePending, handleRejectPending, consumeSuggestions, lockSuggestion,

@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef, useMemo, useId } from 'react';
 import { useRouter } from 'next/navigation';
-import { Send, Cpu, AlertTriangle, Blocks, Ghost, ExternalLink, X, Check, Copy, CheckCheck, ImagePlus, Mic, Plus, Square, ListChecks, Share2, ChevronDown, ChevronUp, Image as ImageIcon } from 'lucide-react';
+import { Send, Cpu, AlertTriangle, Blocks, Ghost, ExternalLink, X, Check, Copy, CheckCheck, ImagePlus, Mic, Plus, Square, ListChecks, Share2, ChevronDown, ChevronUp, Image as ImageIcon, Paperclip, FileText } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { CodeComp } from '@/app/components/CodeBlock';
 import { BrandHero } from '@/app/components/BrandHero';
@@ -28,7 +28,7 @@ import { useChat } from './hooks/useChat';
 import { readSetting, writeSetting, setSettingsKeyPrefix } from './hooks/settings-manager';
 import { useTranslations, useLang } from '../../lib/i18n';
 import { usePolling } from '../../lib/hooks/use-polling';
-import { talkLabel, readTalk, latestTheirs, newestAt, talkSeen, markTalkSeen, talkToMessages, dataUrlToBlob, sendToPartner, type TalkPartner, type TalkThread } from './components/talk';
+import { talkLabel, readTalk, latestTheirs, newestAt, talkSeen, markTalkSeen, talkToMessages, dataUrlToBlob, sendToPartner, TALK_MAX_FILES, type TalkPartner, type TalkThread } from './components/talk';
 import { THINKING_STATUS, isSuggestionClickUserMessage, isSectionStartBlock, escapeHtmlTagMentions } from './hooks/chat-manager';
 import { createShareLink, copyToClipboard } from './hooks/share-helper';
 import { copyText } from '../../lib/clipboard';
@@ -2369,7 +2369,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
   const {
     messages, input, setInput, loading,
     attachedImage, setAttachedImage,
-    conversations, activeConvId, chatEndRef, chatContainerRef, handleScroll,
+    conversations, activeConvId, chatEndRef, chatContainerRef, handleScroll, isNearBottomRef,
     handleNewConv, handleSelectConv, handleDeleteConv,
     handleSubmit,
     handleApprovePending, handleRejectPending, handleStop, lockSuggestion,
@@ -2391,6 +2391,8 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
   const [talkLoadFailed, setTalkLoadFailed] = useState(false);
   const [talkSending, setTalkSending] = useState(false);
   const [talkSendError, setTalkSendError] = useState('');
+  // Files the next line carries besides a pasted picture — the partner's own types and size.
+  const [talkFiles, setTalkFiles] = useState<File[]>([]);
   const talkWithRef = useRef<string | null>(null);
   talkWithRef.current = talkWith;
   useEffect(() => {
@@ -2442,6 +2444,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
     setTalkThread(null);
     setTalkLoadFailed(false);
     setTalkSendError('');
+    setTalkFiles([]);
     if (talkWith) void loadTalk();
   }, [talkWith, loadTalk]);
   // Often while something is still to come (an answer, a file being made), seldom otherwise.
@@ -2467,17 +2470,27 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
     return out.length ? out : [INIT_MESSAGE];
   }, [activeTalkPartner, talkThread, talkLoadFailed, talkSendError, t]);
   const listMessages = talkMessages ?? messages;
-  // Opening a thread, a new line in it, and going back to the chat all land at the newest line.
+  // Opening a thread, going back to the chat and the owner's own line land at the newest line. A
+  // new last line otherwise follows the rule the chat has: only a reader already at the bottom is
+  // taken along. An answer that takes its question's spot higher up changes no last line and moves
+  // nothing.
   const talkLastIdRef = useRef<string | null>(null);
+  const talkShownRef = useRef<string | null>(null);
+  const talkFollowRef = useRef(false);
   useEffect(() => {
     const last = talkMessages ? (talkMessages[talkMessages.length - 1]?.id ?? '') : null;
-    if (last === talkLastIdRef.current) return;
+    const opened = talkShownRef.current !== talkWith;
+    if (!opened && last === talkLastIdRef.current) return;
+    talkShownRef.current = talkWith;
     talkLastIdRef.current = last;
+    if (opened) isNearBottomRef.current = true;
+    if (!opened && !talkFollowRef.current && !isNearBottomRef.current) return;
+    talkFollowRef.current = false;
     requestAnimationFrame(() => {
       const el = chatContainerRef.current;
       if (el) el.scrollTop = el.scrollHeight;
     });
-  }, [talkMessages, chatContainerRef]);
+  }, [talkMessages, talkWith, chatContainerRef, isNearBottomRef]);
   const talkAvatar = activeTalkPartner?.icon
     ? <img src={activeTalkPartner.icon} alt="" className="w-[22px] h-[22px]" />
     : undefined;
@@ -2486,12 +2499,13 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
   const talkSend = useCallback(async () => {
     const p = activeTalkPartner;
     const text = input.trim();
-    if (!p || talkSending || !text) return;
     const picture = attachedImage ? dataUrlToBlob(attachedImage) : null;
+    const blobs: Blob[] = [...(picture ? [picture] : []), ...talkFiles];
+    if (!p || talkSending || (!text && !blobs.length)) return;
     setTalkSending(true);
     setTalkSendError('');
     try {
-      await sendToPartner(p, text, picture ? [picture] : [], {
+      await sendToPartner(p, text, blobs, {
         unsupported: t('talk.unsupported'),
         tooLarge: (mb: number) => t('talk.too_large', { mb }),
         uploadFailed: t('talk.upload_failed'),
@@ -2501,6 +2515,8 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
       setAttachedImage(null);
       setAttachedSaveState('idle');
       setAttachedSaveError('');
+      setTalkFiles([]);
+      talkFollowRef.current = true;
       await loadTalk();
     } catch (e) {
       const why = e instanceof Error ? e.message : '';
@@ -2508,7 +2524,29 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
     } finally {
       setTalkSending(false);
     }
-  }, [activeTalkPartner, talkSending, input, attachedImage, t, setInput, setAttachedImage, loadTalk]);
+  }, [activeTalkPartner, talkSending, input, attachedImage, talkFiles, t, setInput, setAttachedImage, loadTalk]);
+
+  // Files for the partner: its declared types and size, and no more than one line can carry.
+  const talkFileInputRef = useRef<HTMLInputElement>(null);
+  const addTalkFiles = useCallback((list: File[]) => {
+    const p = activeTalkPartner;
+    if (!p || !list.length) return;
+    const accept = p.accept ?? [];
+    for (const f of list) {
+      if (!f.type || (accept.length && !accept.includes(f.type))) { setTalkSendError(t('talk.unsupported')); return; }
+      if (p.maxBytes && f.size > p.maxBytes) { setTalkSendError(t('talk.too_large', { mb: Math.floor(p.maxBytes / 1048576) })); return; }
+    }
+    const room = TALK_MAX_FILES - (attachedImage ? 1 : 0) - talkFiles.length;
+    setTalkSendError(list.length > room ? t('talk.too_many', { n: TALK_MAX_FILES }) : '');
+    if (room > 0) setTalkFiles(prev => [...prev, ...list.slice(0, room)]);
+  }, [activeTalkPartner, attachedImage, talkFiles.length, t]);
+  const talkFilePreviews = useMemo(
+    () => talkFiles.map(f => (f.type.startsWith('image/') ? URL.createObjectURL(f) : '')),
+    [talkFiles],
+  );
+  useEffect(() => () => talkFilePreviews.forEach(u => { if (u) URL.revokeObjectURL(u); }), [talkFilePreviews]);
+  // What the send button does — a line to the partner may be files alone.
+  const sendReady = !!input.trim() || (!!activeTalkPartner && (talkFiles.length > 0 || !!attachedImage));
 
   const imageInputRef = useRef<HTMLInputElement>(null);
   // ── 녹음 버튼 — 미디어 반입 통로의 채팅 표면 ──────────────────────────────────
@@ -2642,9 +2680,11 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
+    // A partner that takes files takes whatever is dropped, within its own types.
+    if (activeTalkPartner?.attach) { addTalkFiles(Array.from(e.dataTransfer.files)); return; }
     const file = e.dataTransfer.files[0];
     if (file) handleImageSelect(file);
-  }, [handleImageSelect]);
+  }, [handleImageSelect, activeTalkPartner, addTalkFiles]);
 
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     // 이미지 첨부 처리
@@ -2978,6 +3018,29 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                     </Tooltip>
                   </div>
                 )}
+                {activeTalkPartner && talkFiles.length > 0 && (
+                  <div className="px-4 pt-3 pb-1 flex flex-wrap items-end gap-2">
+                    {talkFiles.map((f, i) => (
+                      <div key={`${f.name}:${f.size}:${f.lastModified}:${i}`} className="relative inline-block">
+                        {talkFilePreviews[i] ? (
+                          <img src={talkFilePreviews[i]} alt={f.name} className="max-h-[120px] max-w-[200px] rounded-xl border border-slate-200 object-cover" />
+                        ) : (
+                          <div className="flex items-center gap-1.5 max-w-[200px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-[13px] text-slate-700">
+                            <FileText size={14} className="text-slate-400 shrink-0" />
+                            <span className="truncate">{f.name}</span>
+                          </div>
+                        )}
+                        <button
+                          onClick={() => setTalkFiles(prev => prev.filter((_, j) => j !== i))}
+                          aria-label={t('common.delete')}
+                          className="absolute -top-2 -right-2 w-5 h-5 bg-slate-800 hover:bg-red-600 text-white rounded-full flex items-center justify-center transition-colors"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <label htmlFor={chatInputId} className="sr-only">{t('admin_chat.placeholder_default')}</label>
                 <textarea
                   id={chatInputId}
@@ -3010,6 +3073,19 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                   className="hidden"
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImageSelect(f); e.target.value = ''; }}
                 />
+                {activeTalkPartner?.attach && (
+                  <input
+                    ref={talkFileInputRef}
+                    name="talkFileAttach"
+                    type="file"
+                    multiple
+                    accept={(activeTalkPartner.accept ?? []).join(',')}
+                    autoComplete="off"
+                    aria-label={t('chat_input.attach_file')}
+                    className="hidden"
+                    onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; addTalkFiles(fs); }}
+                  />
+                )}
                 <div className="flex items-center justify-between px-2 sm:px-3 py-2">
                   <div className="flex items-center gap-1">
                     <div className="relative">
@@ -3032,6 +3108,15 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                               <ImagePlus size={16} className="text-slate-400" />
                               {t('chat_input.attach_image')}
                             </button>
+                            {activeTalkPartner?.attach && (
+                              <button
+                                onClick={() => { talkFileInputRef.current?.click(); setShowPlusMenu(false); }}
+                                className="flex items-center gap-2.5 w-full px-4 py-2.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                              >
+                                <Paperclip size={16} className="text-slate-400" />
+                                {t('chat_input.attach_file')}
+                              </button>
+                            )}
                           </div>
                         </>
                       )}
@@ -3115,7 +3200,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                   <Tooltip label={
                     loading && !activeTalkPartner ? t('chat_input.stop_generation')
                     : recording ? t('chat_input.record_stop')
-                    : input.trim() ? t('chat_input.send')
+                    : sendReady ? t('chat_input.send')
                     : t('chat_input.record_audio')
                   }>
                   <button
@@ -3123,7 +3208,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                       activeTalkPartner
                         ? (talkSending ? undefined
                           : recording ? stopRecording()
-                          : input.trim() ? void talkSend()
+                          : sendReady ? void talkSend()
                           : void startRecording())
                       : loading ? handleStop()
                       : recording ? stopRecording()
@@ -3139,7 +3224,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                       ? <><Square size={12} fill="currentColor" className="sm:hidden" /><Square size={16} fill="currentColor" className="hidden sm:block" /></>
                       : recording
                         ? <><Square size={12} fill="currentColor" className="sm:hidden animate-pulse" /><Square size={16} fill="currentColor" className="hidden sm:block animate-pulse" /></>
-                        : input.trim()
+                        : sendReady
                           ? <><Send size={14} className="sm:hidden" /><Send size={18} className="hidden sm:block" /></>
                           : <><Mic size={14} className="sm:hidden" /><Mic size={18} className="hidden sm:block" /></>
                     }

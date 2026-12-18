@@ -450,6 +450,9 @@ def act_thread(_inp):
             v["status"] = m.get("status", "done")
             if m.get("error"):
                 v["error"] = m["error"]
+        elif m.get("to"):
+            # Which of the owner's lines this answers — the screen puts the answer under them.
+            v["to"] = list(m["to"])
         atts = [attachment(rows[rid]) for rid in m.get("requests", []) if rid in rows]
         if atts:
             v["attachments"] = atts

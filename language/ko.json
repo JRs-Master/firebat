@@ -545,6 +545,7 @@
   },
   "chat_input": {
     "attach_image": "이미지 첨부",
+    "attach_file": "파일 첨부",
     "plan_image_mode_disabled": "이미지 모드에선 사용 안 됨",
     "plan_mode_always_tooltip": "플랜 ALWAYS — 모든 요청에 plan 카드 (클릭 → OFF)",
     "plan_mode_auto_tooltip": "플랜 AUTO — destructive·복합 작업만 plan (클릭 → ALWAYS)",
@@ -1017,7 +1018,7 @@
     "files_default": "이 종류의 대표 파일로 씁니다"
   },
   "talk": {
-    "waiting": "답을 기다리는 중",
+    "waiting": "답변 중입니다",
     "making_image": "그림을 만들고 있습니다",
     "making_video": "영상을 만들고 있습니다",
     "failed": "만들지 못했습니다",
@@ -1026,6 +1027,7 @@
     "not_answered": "답하지 못했습니다",
     "upload_failed": "올리지 못했습니다",
     "too_large": "{mb}MB까지 보낼 수 있습니다",
-    "unsupported": "보낼 수 없는 형식입니다"
+    "unsupported": "보낼 수 없는 형식입니다",
+    "too_many": "한 번에 {n}개까지 보낼 수 있습니다"
   }
 }

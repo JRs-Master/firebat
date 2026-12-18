@@ -545,6 +545,7 @@
   },
   "chat_input": {
     "attach_image": "Attach image",
+    "attach_file": "Attach file",
     "plan_image_mode_disabled": "Not available in image mode",
     "plan_mode_always_tooltip": "Plan ALWAYS — show plan card for every request (click → OFF)",
     "plan_mode_auto_tooltip": "Plan AUTO — plan only for destructive/complex tasks (click → ALWAYS)",
@@ -1017,7 +1018,7 @@
     "files_default": "Use as the default for this kind"
   },
   "talk": {
-    "waiting": "Waiting for a reply",
+    "waiting": "Answering",
     "making_image": "Making the image",
     "making_video": "Making the video",
     "failed": "Could not be made",
@@ -1026,6 +1027,7 @@
     "not_answered": "Not answered",
     "upload_failed": "Upload failed",
     "too_large": "Up to {mb}MB",
-    "unsupported": "This file type cannot be sent"
+    "unsupported": "This file type cannot be sent",
+    "too_many": "Up to {n} files at a time"
   }
 }
