@@ -3394,11 +3394,12 @@ mod module_door_tests {
         let (dir, mm, _) = workspace(
             "refuse",
             serde_json::json!({"name": "door", "runtime": "python",
-                "upload": {"action": "uploaded", "maxBytes": 10, "types": ["image/png"]}}),
+                "upload": {"action": "uploaded", "maxBytes": 16, "types": ["image/png"]}}),
         );
         let exp = now() + 600;
         let sig = sig_of(&mm.upload_path("door", "s1", exp));
-        let png = b"0123456789".to_vec();
+        // The PNG signature and one chunk length — what the byte check reads.
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\r".to_vec();
         let status = |r: Result<Value, firebat_core::managers::module::UploadRefusal>| {
             r.err().map(|e| e.status).unwrap_or(200)
         };
@@ -3415,7 +3416,9 @@ mod module_door_tests {
         let past = now() - 5;
         let past_sig = sig_of(&mm.upload_path("door", "s1", past));
         assert_eq!(status(mm.accept_upload("door", "s1", past, &past_sig, "image/png", None, png.clone()).await), 410);
-        assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "image/png", None, b"01234567890".to_vec()).await), 413);
+        assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "image/png", None, [png.clone(), b"01234".to_vec()].concat()).await), 413);
+        // Bytes that are not the image their type claims.
+        assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "image/png", None, b"0123456789AB".to_vec()).await), 415);
         assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "image/jpeg", None, png.clone()).await), 415);
         assert_eq!(status(mm.accept_upload("door", "s1", exp, &sig, "", None, png.clone()).await), 415);
         // Everything passes; no media store is wired in this workspace — and the address takes
@@ -3424,6 +3427,88 @@ mod module_door_tests {
             status(mm.accept_upload("door", "s1", exp, &sig.to_uppercase(), "Image/PNG; x=1", Some(&sha_hex(&png).to_uppercase()), png.clone()).await),
             503
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A slot whose file is made somewhere else holds its place in the media store at once — an
+    /// address a chat card can watch — and the upload to that slot fills that place instead of
+    /// adding another file.
+    #[tokio::test]
+    async fn a_held_place_turns_into_the_uploaded_file() {
+        let cfg = serde_json::json!({"name": "door", "runtime": "python",
+            "upload": {"action": "landed", "types": ["image/png", "image/webp"]}});
+        let (dir, mm, _) = workspace("held", cfg.clone());
+        let media = Arc::new(firebat_core::managers::media::MediaManager::new(Arc::new(
+            crate::adapters::media::LocalMediaAdapter::new(&dir),
+        )));
+        mm.set_media_intake(Arc::new(firebat_core::managers::media::MediaIntake(media.clone())));
+        let output = |data: Value| -> firebat_core::ports::ModuleOutput {
+            serde_json::from_value(serde_json::json!({"success": true, "data": data})).unwrap()
+        };
+
+        let mut out = output(serde_json::json!({"id": "r1",
+            "_mediaPending": [{"slot": "r1", "contentType": "image/webp", "waitSec": 600}]}));
+        mm.hold_declared_places("door", Some(&cfg), &mut out).await;
+        assert!(out.data.get("_mediaPending").is_none(), "{}", out.data);
+        let place = out.data["media"].clone();
+        let url = place["url"].as_str().unwrap().to_string();
+        let slug = place["slug"].as_str().unwrap().to_string();
+        assert!(url.starts_with("/user/media/") && url.ends_with(".webp"), "{url}");
+        assert_eq!(out.data["pendingMedia"]["r1"], place);
+        let rec = media.stat(&slug).await.unwrap().unwrap();
+        assert_eq!(rec.status.as_deref(), Some("rendering"));
+        assert!(rec.wait_until.unwrap() > now() * 1000);
+
+        // The same slot again: the same place.
+        let mut again =
+            output(serde_json::json!({"_mediaPending": {"slot": "r1", "contentType": "image/webp"}}));
+        mm.hold_declared_places("door", Some(&cfg), &mut again).await;
+        assert_eq!(again.data["media"], place);
+
+        // The upload fills it. A png where a webp was guessed keeps the slug; the extension
+        // follows the bytes.
+        let exp = now() + 600;
+        let sig = sig_of(&mm.upload_path("door", "r1", exp));
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        let refusal = mm
+            .accept_upload("door", "r1", exp, &sig, "image/png", None, png.clone())
+            .await
+            .unwrap_err();
+        // `door` has no main.py, so its declared action cannot run — the file is stored all the same.
+        assert_eq!(refusal.status, 502, "{refusal:?}");
+        let rec = media.stat(&slug).await.unwrap().unwrap();
+        assert_eq!(rec.status.as_deref(), Some("done"));
+        assert_eq!(rec.ext, "png");
+        assert!(rec.wait_until.is_none());
+        assert!(dir.join(format!("user/media/{slug}.png")).exists());
+        // A failure reported after the file arrived changes nothing.
+        let mut late = output(serde_json::json!({"_mediaFailed": [{"slot": "r1", "error": "late"}]}));
+        mm.hold_declared_places("door", Some(&cfg), &mut late).await;
+        assert_eq!(media.stat(&slug).await.unwrap().unwrap().status.as_deref(), Some("done"));
+
+        // A place whose file is not coming is closed as failed.
+        let mut out =
+            output(serde_json::json!({"_mediaPending": [{"slot": "r2", "contentType": "image/png"}]}));
+        mm.hold_declared_places("door", Some(&cfg), &mut out).await;
+        let slug2 = out.data["media"]["slug"].as_str().unwrap().to_string();
+        let mut gone = output(
+            serde_json::json!({"_mediaFailed": [{"slot": "r2", "error": "generator busy"}]}),
+        );
+        mm.hold_declared_places("door", Some(&cfg), &mut gone).await;
+        let rec = media.stat(&slug2).await.unwrap().unwrap();
+        assert_eq!(rec.status.as_deref(), Some("error"));
+        assert_eq!(rec.error_msg.as_deref(), Some("generator busy"));
+
+        // A type the module does not take, and a module without `upload`, are said — not swallowed.
+        let mut bad =
+            output(serde_json::json!({"_mediaPending": [{"slot": "r3", "contentType": "video/mp4"}]}));
+        mm.hold_declared_places("door", Some(&cfg), &mut bad).await;
+        assert!(bad.data["pendingMediaError"].as_str().unwrap().contains("video/mp4"), "{}", bad.data);
+        assert!(bad.data.get("media").is_none());
+        let mut none =
+            output(serde_json::json!({"_mediaPending": [{"slot": "r4", "contentType": "image/png"}]}));
+        mm.hold_declared_places("door", Some(&serde_json::json!({"name": "door"})), &mut none).await;
+        assert!(none.data["pendingMediaError"].as_str().unwrap().contains("upload"), "{}", none.data);
         let _ = std::fs::remove_dir_all(dir);
     }
 

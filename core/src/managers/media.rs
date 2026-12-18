@@ -127,6 +127,36 @@ pub trait IMediaIntakePort: Send + Sync {
         content_type: &str,
         opts: MediaSaveOptions,
     ) -> InfraResult<MediaSaveResult>;
+
+    /// Hold a place for a file still being made elsewhere (`status: "rendering"`, no bytes),
+    /// expected until `wait_until` (epoch ms). Its address is final, so a chat card can show
+    /// "being made" there now and the file itself later.
+    async fn reserve(
+        &self,
+        content_type: &str,
+        opts: MediaSaveOptions,
+        wait_until: i64,
+    ) -> InfraResult<MediaSaveResult> {
+        let _ = (content_type, opts, wait_until);
+        Err("this media store cannot hold a place for a file".to_string())
+    }
+
+    /// Put the arrived file into a held place — through the same type gate as `intake`.
+    async fn fill(
+        &self,
+        slug: &str,
+        binary: Vec<u8>,
+        content_type: &str,
+    ) -> InfraResult<MediaSaveResult> {
+        let _ = (slug, binary, content_type);
+        Err("this media store cannot hold a place for a file".to_string())
+    }
+
+    /// Mark a held place as failed, so whatever shows it stops waiting.
+    async fn fail(&self, slug: &str, error: &str) -> InfraResult<()> {
+        let _ = (slug, error);
+        Err("this media store cannot hold a place for a file".to_string())
+    }
 }
 
 /// `Arc<MediaManager>` → `IMediaIntakePort` 어댑터.
@@ -156,6 +186,50 @@ impl IMediaIntakePort for MediaIntake {
             }));
         }
         Ok(saved)
+    }
+
+    async fn reserve(
+        &self,
+        content_type: &str,
+        opts: MediaSaveOptions,
+        wait_until: i64,
+    ) -> InfraResult<MediaSaveResult> {
+        let saved = self.0.media.reserve(&opts, content_type, wait_until).await?;
+        if let Some(event) = &self.0.event {
+            event.notify_media(serde_json::json!({ "slug": saved.slug, "source": "module" }));
+        }
+        Ok(saved)
+    }
+
+    async fn fill(
+        &self,
+        slug: &str,
+        binary: Vec<u8>,
+        content_type: &str,
+    ) -> InfraResult<MediaSaveResult> {
+        let saved = self.0.fill_reserved(slug, &binary, content_type).await?;
+        if let Some(event) = &self.0.event {
+            event.notify_media(serde_json::json!({ "slug": saved.slug, "source": "module" }));
+        }
+        Ok(saved)
+    }
+
+    async fn fail(&self, slug: &str, error: &str) -> InfraResult<()> {
+        let Some(rec) = self.0.media.stat(slug).await? else {
+            return Err(format!("no held place {slug:?}"));
+        };
+        // A place that already holds its file stays done — a late failure report changes nothing.
+        if rec.status.as_deref() != Some("rendering") {
+            return Ok(());
+        }
+        self.0
+            .media
+            .update_meta(slug, &serde_json::json!({ "status": "error", "errorMsg": error }))
+            .await?;
+        if let Some(event) = &self.0.event {
+            event.notify_media(serde_json::json!({ "slug": slug, "source": "module" }));
+        }
+        Ok(())
     }
 }
 
@@ -453,7 +527,7 @@ fn document_magic_ok(binary: &[u8], ext: &str) -> bool {
 
 /// 이미지 magic byte 검증 — JPEG / PNG / WebP / GIF 만 허용.
 /// SVG / HTML / SWF 등 XSS 위험 형식 차단. 응답: 확장자 (jpg / png / webp / gif).
-fn detect_image_ext(binary: &[u8]) -> Option<&'static str> {
+pub(crate) fn detect_image_ext(binary: &[u8]) -> Option<&'static str> {
     if binary.len() < 12 {
         return None;
     }
@@ -750,64 +824,127 @@ impl MediaManager {
         // sniffed extension also overrides the declared one, so "audio/mpeg" carrying a WAV is
         // stored as the WAV it is rather than the mp3 it claimed.
         let mut opts = opts;
-        if is_audio_content_type(content_type) {
-            match detect_audio_ext(binary) {
-                Some(ext) => {
-                    if opts.ext.as_deref().unwrap_or("").is_empty() {
-                        opts.ext = Some(ext.to_string());
-                    }
-                }
-                None => {
-                    return Err(crate::i18n::t(
-                        "core.error.media.audio_magic_mismatch",
-                        None,
-                        &[("type", content_type)],
-                    ));
+        gate_declared_type(binary, content_type, &mut opts)?;
+        self.media.save(binary, content_type, &opts).await
+    }
+
+    /// Fill a held place (`IMediaPort::reserve`) with the file that arrived for it. The bytes pass
+    /// the same declared-type gate as `save`, plus the raster image check the data-url door uses,
+    /// because this file comes from outside. The address keeps its slug; its extension follows
+    /// what the bytes are.
+    pub async fn fill_reserved(
+        &self,
+        slug: &str,
+        binary: &[u8],
+        content_type: &str,
+    ) -> InfraResult<MediaSaveResult> {
+        let Some(rec) = self.media.stat(slug).await? else {
+            return Err(format!("no held place {slug:?} — it was deleted from the media store"));
+        };
+        let mut opts = MediaSaveOptions::default();
+        gate_declared_type(binary, content_type, &mut opts)?;
+        if content_type.to_ascii_lowercase().starts_with("image/") {
+            let Some(ext) = detect_image_ext(binary) else {
+                return Err(format!("the bytes are not a {content_type} image"));
+            };
+            opts.ext = Some(ext.to_string());
+        }
+        let scope = rec.scope.unwrap_or(MediaScope::User);
+        self.media
+            .finalize_base(slug, scope.as_str(), binary, content_type, opts.ext.as_deref())
+            .await?;
+        self.media
+            .update_meta(
+                slug,
+                &serde_json::json!({ "status": "done", "errorMsg": null, "waitUntil": null }),
+            )
+            .await?;
+        let ext = self
+            .media
+            .stat(slug)
+            .await?
+            .map(|r| r.ext)
+            .ok_or_else(|| format!("held place {slug:?} vanished while it was filled"))?;
+        Ok(MediaSaveResult {
+            slug: slug.to_string(),
+            url: format!("/{}/media/{}.{}", scope.as_str(), slug, ext),
+            thumbnail_url: None,
+            variants: Vec::new(),
+            blurhash: None,
+            width: None,
+            height: None,
+            bytes: binary.len() as i64,
+        })
+    }
+}
+
+/// The declared-type gate every intake passes: a declared audio, video or document type must be
+/// what its bytes say, and the sniffed extension wins over the declared one. Images carry their
+/// own check where they enter. Fills `opts.ext` when the caller left it empty.
+fn gate_declared_type(
+    binary: &[u8],
+    content_type: &str,
+    opts: &mut MediaSaveOptions,
+) -> InfraResult<()> {
+    if is_audio_content_type(content_type) {
+        match detect_audio_ext(binary) {
+            Some(ext) => {
+                if opts.ext.as_deref().unwrap_or("").is_empty() {
+                    opts.ext = Some(ext.to_string());
                 }
             }
-        } else if is_video_content_type(content_type) {
-            // Same gate, video shape: a declared video must BE a video container.
-            match detect_video_ext(binary) {
-                Some(ext) => {
-                    if opts.ext.as_deref().unwrap_or("").is_empty() {
-                        opts.ext = Some(ext.to_string());
-                    }
-                }
-                None => {
-                    return Err(crate::i18n::t(
-                        "core.error.media.video_magic_mismatch",
-                        None,
-                        &[("type", content_type)],
-                    ));
-                }
-            }
-        } else if let Some(doc_ext) = document_ext_for_content_type(content_type) {
-            // Same gate, document shape: a declared document must BE that document family.
-            if !document_magic_ok(binary, doc_ext) {
+            None => {
                 return Err(crate::i18n::t(
-                    "core.error.media.document_magic_mismatch",
+                    "core.error.media.audio_magic_mismatch",
                     None,
                     &[("type", content_type)],
                 ));
             }
-            if opts.ext.as_deref().unwrap_or("").is_empty() {
-                opts.ext = Some(doc_ext.to_string());
+        }
+    } else if is_video_content_type(content_type) {
+        // Same gate, video shape: a declared video must BE a video container.
+        match detect_video_ext(binary) {
+            Some(ext) => {
+                if opts.ext.as_deref().unwrap_or("").is_empty() {
+                    opts.ext = Some(ext.to_string());
+                }
+            }
+            None => {
+                return Err(crate::i18n::t(
+                    "core.error.media.video_magic_mismatch",
+                    None,
+                    &[("type", content_type)],
+                ));
             }
         }
-        if content_type.eq_ignore_ascii_case("application/octet-stream")
-            && opts.ext.as_deref().unwrap_or("").is_empty()
-        {
-            // The browser has no MIME for many score formats (measured: MuseScore's own .mxl
-            // uploads as octet-stream), so the original filename's extension is the only truth
-            // the caller still holds. Allowlisted + magic-checked, it beats stamping ".bin" -
-            // which strips the one thing every later reader keys on.
-            if let Some(ext) = ext_from_hint_for_opaque(opts.filename_hint.as_deref(), binary) {
-                opts.ext = Some(ext.to_string());
-            }
+    } else if let Some(doc_ext) = document_ext_for_content_type(content_type) {
+        // Same gate, document shape: a declared document must BE that document family.
+        if !document_magic_ok(binary, doc_ext) {
+            return Err(crate::i18n::t(
+                "core.error.media.document_magic_mismatch",
+                None,
+                &[("type", content_type)],
+            ));
         }
-        self.media.save(binary, content_type, &opts).await
+        if opts.ext.as_deref().unwrap_or("").is_empty() {
+            opts.ext = Some(doc_ext.to_string());
+        }
     }
+    if content_type.eq_ignore_ascii_case("application/octet-stream")
+        && opts.ext.as_deref().unwrap_or("").is_empty()
+    {
+        // The browser has no MIME for many score formats (measured: MuseScore's own .mxl
+        // uploads as octet-stream), so the original filename's extension is the only truth
+        // the caller still holds. Allowlisted + magic-checked, it beats stamping ".bin" -
+        // which strips the one thing every later reader keys on.
+        if let Some(ext) = ext_from_hint_for_opaque(opts.filename_hint.as_deref(), binary) {
+            opts.ext = Some(ext.to_string());
+        }
+    }
+    Ok(())
+}
 
+impl MediaManager {
     /// 채팅 첨부 이미지 임시 저장 — sharp 0 (raw). 보안 검증 통과 후 IMediaPort 위임.
     /// Args: dataUrl (`data:image/...;base64,...`). Response: `/user/attachments/<slug>.<ext>` URL.
     /// 30일 후 cleanup_old_attachments 가 자동 삭제. 미디어 (`/user/media/`) 와 분리.

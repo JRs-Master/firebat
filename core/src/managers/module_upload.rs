@@ -8,6 +8,10 @@
 //!   one lands in the media store, and the module's declared action is told where it went.
 //! - **`publicStatus`** — one action whose output the module declares public. Served without a
 //!   key, and cached briefly so the door cannot be used to start processes at will.
+//! - **`_mediaPending` / `_mediaFailed`** — a slot's file is still being made somewhere else. The
+//!   framework holds a place for it in the media store now (`status: "rendering"`, the final
+//!   address), the upload to that slot fills it, and a reported failure closes it. A chat card
+//!   on that address shows "being made" until then, as it does for image_gen.
 //!
 //! Each is a declaration in config.json; the framework owns the mechanism only.
 
@@ -28,6 +32,9 @@ use crate::ports::ModuleOutput;
 pub const UPLOAD_HARD_MAX_BYTES: usize = 50 * 1024 * 1024;
 const UPLOAD_DEFAULT_TTL_SECS: i64 = 600;
 const UPLOAD_MAX_TTL_SECS: i64 = 3600;
+/// How long a held place is expected by default, and at most.
+const PENDING_DEFAULT_WAIT_SECS: i64 = 1800;
+const PENDING_MAX_WAIT_SECS: i64 = 6 * 3600;
 /// How long one public status answer is reused. Anyone can knock on that door; at most one
 /// module process per module per this interval is what the knocking can cost.
 const PUBLIC_STATUS_REUSE: Duration = Duration::from_secs(10);
@@ -246,6 +253,160 @@ impl ModuleManager {
         }
     }
 
+    /// `data._mediaPending: [{slot, contentType, waitSec?, name?}]` → a held place per slot,
+    /// reported as `data.pendingMedia: {slot: {url, slug, contentType}}`; with exactly one and no
+    /// `data.media` of the module's own, it is also `data.media`, which makes it the turn's
+    /// produced file. `data._mediaFailed: [{slot, error}]` → that slot's held place is marked
+    /// failed. Holding the same slot twice answers with the first place.
+    ///
+    /// Like the slots: never fails the run, never silent — problems come back as
+    /// `data.pendingMediaError`.
+    pub async fn hold_declared_places(
+        &self,
+        module_name: &str,
+        config: Option<&Value>,
+        result: &mut ModuleOutput,
+    ) {
+        let Some(obj) = result.data.as_object_mut() else { return };
+        let pending = obj.remove("_mediaPending");
+        let failed = obj.remove("_mediaFailed");
+        if pending.is_none() && failed.is_none() {
+            return;
+        }
+        let as_list = |v: Option<Value>| match v {
+            Some(Value::Array(a)) => a,
+            Some(Value::Null) | None => Vec::new(),
+            Some(other) => vec![other],
+        };
+        let pending = as_list(pending);
+        let failed = as_list(failed);
+        let mut errors: Vec<String> = Vec::new();
+        let decl = config.and_then(parse_upload_decl);
+        let intake = self.media_intake.lock().unwrap().clone();
+        let mut held = serde_json::Map::new();
+
+        if decl.is_none() {
+            errors.push(
+                "_mediaPending/_mediaFailed need an `upload` declaration in config.json — the place is filled through it"
+                    .to_string(),
+            );
+        } else if intake.is_none() {
+            errors.push("no media store is wired on this server".to_string());
+        } else if !valid_slot(module_name) {
+            errors.push(format!("module name {module_name:?} cannot hold a place"));
+        }
+        let ready = errors.is_empty();
+        let (Some(decl), Some(intake)) = (decl, intake) else {
+            if let Some(o) = result.data.as_object_mut() {
+                o.insert("pendingMediaError".to_string(), Value::String(errors.join(" | ")));
+            }
+            return;
+        };
+
+        for item in if ready { pending } else { Vec::new() } {
+            let slot = item.get("slot").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            if !valid_slot(&slot) {
+                errors.push(format!("slot {slot:?} must be 1-64 characters of A-Z a-z 0-9 _ -"));
+                continue;
+            }
+            let content_type =
+                media_type_of(item.get("contentType").and_then(Value::as_str).unwrap_or(""));
+            if content_type.is_empty() {
+                errors.push(format!("slot {slot}: contentType is required — the place's address ends in it"));
+                continue;
+            }
+            if !decl.types.is_empty() && !decl.types.contains(&content_type) {
+                errors.push(format!(
+                    "slot {slot}: {content_type} is not in this module's upload types ({})",
+                    decl.types.join(", ")
+                ));
+                continue;
+            }
+            let record_path = format!("data/uploads/{module_name}/{slot}.json");
+            let record: Option<Value> = self
+                .storage
+                .read(&record_path)
+                .await
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok());
+            if let Some(place) = record.as_ref().and_then(|r| r.get("reserved")) {
+                held.insert(slot, place.clone());
+                continue;
+            }
+            let wait = item
+                .get("waitSec")
+                .and_then(Value::as_i64)
+                .unwrap_or(PENDING_DEFAULT_WAIT_SECS)
+                .clamp(60, PENDING_MAX_WAIT_SECS);
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&slot)
+                .to_string();
+            let opts = crate::ports::MediaSaveOptions {
+                filename_hint: Some(name),
+                source: Some(format!("module:{module_name}")),
+                ..Default::default()
+            };
+            match intake.reserve(&content_type, opts, (now_secs() + wait) * 1000).await {
+                Ok(saved) => {
+                    let place = json!({ "url": saved.url, "slug": saved.slug, "contentType": content_type });
+                    let mut rec = record.unwrap_or_else(|| json!({}));
+                    rec["reserved"] = place.clone();
+                    rec["at"] = json!(now_secs());
+                    if let Err(e) = self.storage.write(&record_path, &rec.to_string()).await {
+                        tracing::warn!(module = module_name, slot = %slot, error = %e, "[ModuleManager] held place not recorded");
+                    }
+                    held.insert(slot, place);
+                }
+                Err(e) => errors.push(format!("slot {slot}: the media store could not hold a place: {e}")),
+            }
+        }
+
+        for item in if ready { failed } else { Vec::new() } {
+            let slot = item.get("slot").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            if !valid_slot(&slot) {
+                errors.push(format!("slot {slot:?} must be 1-64 characters of A-Z a-z 0-9 _ -"));
+                continue;
+            }
+            let why = item
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("not made");
+            let record_path = format!("data/uploads/{module_name}/{slot}.json");
+            let slug = self
+                .storage
+                .read(&record_path)
+                .await
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|r| r.get("reserved")?.get("slug")?.as_str().map(String::from));
+            // No place was held for this slot — nothing shows it, nothing to close.
+            let Some(slug) = slug else { continue };
+            if let Err(e) = intake.fail(&slug, why).await {
+                errors.push(format!("slot {slot}: could not mark the held place failed: {e}"));
+            }
+        }
+
+        let Some(obj) = result.data.as_object_mut() else { return };
+        if held.len() == 1 && !obj.contains_key("media") {
+            if let Some(place) = held.values().next() {
+                obj.insert("media".to_string(), place.clone());
+            }
+        }
+        if !held.is_empty() {
+            obj.insert("pendingMedia".to_string(), Value::Object(held));
+        }
+        if !errors.is_empty() {
+            tracing::warn!(module = module_name, error = %errors.join(" | "), "[ModuleManager] held places");
+            obj.insert("pendingMediaError".to_string(), Value::String(errors.join(" | ")));
+        }
+    }
+
     /// Take one file posted to a signed address.
     ///
     /// Order: address → signature → body hash → what this address already holds → expiry → size
@@ -292,16 +453,20 @@ impl ModuleManager {
             .await
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok());
-        if let Some(rec) = &record {
-            if rec.get("sha256").and_then(Value::as_str) != Some(digest.as_str()) {
+        // A record with only a held place (`reserved`) has no file yet — not a conflict.
+        if let Some(prev) = record.as_ref().and_then(|r| r.get("sha256")).and_then(Value::as_str) {
+            if prev != digest {
                 return Err(refuse(409, "this address already holds a different file"));
             }
-            if rec.get("done").and_then(Value::as_bool) == Some(true) {
-                if let Some(resp) = rec.get("response") {
-                    return Ok(resp.clone());
-                }
+            if let Some(resp) = record
+                .as_ref()
+                .filter(|r| r.get("done").and_then(Value::as_bool) == Some(true))
+                .and_then(|r| r.get("response"))
+            {
+                return Ok(resp.clone());
             }
         }
+        let reserved = record.as_ref().and_then(|r| r.get("reserved")).cloned();
 
         let media = match record.as_ref().and_then(|r| r.get("media")).cloned() {
             // Stored on an earlier try whose action did not finish — tell the module again.
@@ -329,6 +494,13 @@ impl ModuleManager {
                         format!("{media_type} is not accepted here (accepted: {})", decl.types.join(", ")),
                     ));
                 }
+                // Raster images are checked by their bytes at this door, as on the data-url door —
+                // this file comes from outside.
+                if media_type.starts_with("image/")
+                    && crate::managers::media::detect_image_ext(&body).is_none()
+                {
+                    return Err(refuse(415, format!("the bytes are not a {media_type} image")));
+                }
                 let Some(intake) = self.media_intake.lock().unwrap().clone() else {
                     return Err(refuse(503, "no media store is wired on this server"));
                 };
@@ -339,18 +511,28 @@ impl ModuleManager {
                     ..Default::default()
                 };
                 // The media gate re-reads the bytes; a file that is not what its type claims is
-                // refused there.
-                let saved = intake
-                    .intake(body, &media_type, opts)
-                    .await
-                    .map_err(|e| refuse(415, format!("the media store refused the file: {e}")))?;
+                // refused there. A slot with a held place fills that place, so whatever already
+                // shows its address turns from "being made" into the file.
+                let held_slug = reserved
+                    .as_ref()
+                    .and_then(|p| p.get("slug"))
+                    .and_then(Value::as_str)
+                    .map(String::from);
+                let saved = match held_slug {
+                    Some(slug) => intake.fill(&slug, body, &media_type).await,
+                    None => intake.intake(body, &media_type, opts).await,
+                }
+                .map_err(|e| refuse(415, format!("the media store refused the file: {e}")))?;
                 let media = json!({
                     "url": saved.url,
                     "slug": saved.slug,
                     "bytes": size,
                     "contentType": media_type,
                 });
-                let rec = json!({ "sha256": digest, "media": media, "done": false, "at": now_secs() });
+                let mut rec = json!({ "sha256": digest, "media": media, "done": false, "at": now_secs() });
+                if let Some(place) = &reserved {
+                    rec["reserved"] = place.clone();
+                }
                 if let Err(e) = self.storage.write(&record_path, &rec.to_string()).await {
                     tracing::warn!(module, slot, error = %e, "[ModuleManager] upload record not written");
                 }
@@ -363,9 +545,12 @@ impl ModuleManager {
         match outcome {
             Ok(out) if out.success => {
                 let response = json!({ "success": true, "media": media, "result": out.data });
-                let rec = json!({
+                let mut rec = json!({
                     "sha256": digest, "media": media, "done": true, "at": now_secs(), "response": response,
                 });
+                if let Some(place) = &reserved {
+                    rec["reserved"] = place.clone();
+                }
                 if let Err(e) = self.storage.write(&record_path, &rec.to_string()).await {
                     tracing::warn!(module, slot, error = %e, "[ModuleManager] upload record not written");
                 }

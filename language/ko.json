@@ -921,7 +921,9 @@
   "media_view": {
     "generating": "이미지를 생성하고 있습니다…",
     "load_failed": "이미지를 불러오지 못했습니다",
-    "no_address": "이미지 주소가 없습니다"
+    "no_address": "이미지 주소가 없습니다",
+    "generating_video": "영상을 만들고 있습니다…",
+    "video_failed": "영상을 불러오지 못했습니다"
   },
   "media": {
     "search_label": "미디어 검색",

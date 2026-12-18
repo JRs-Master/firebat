@@ -3244,6 +3244,11 @@ pub struct MediaFileRecord {
     /// None = admin scope (user/system).
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "hubOwner")]
     pub hub_owner: Option<String>,
+    /// For a `rendering` record whose file is made somewhere else: until when (epoch ms) the file
+    /// is still expected. Past it a reader treats the place as failed instead of waiting on. None =
+    /// the reader's own default (image_gen finishes inside its generation timeout).
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "waitUntil")]
+    pub wait_until: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -3349,6 +3354,20 @@ pub trait IMediaPort: Send + Sync {
     async fn remove_owned(&self, slug: &str, hub_owner: &str) -> InfraResult<()>;
     async fn list(&self, opts: &MediaListOpts) -> InfraResult<MediaListResult>;
     async fn update_meta(&self, slug: &str, patch: &serde_json::Value) -> InfraResult<()>;
+
+    /// Hold a place for a file that is still being made somewhere else: a record with
+    /// `status: "rendering"`, no bytes, and the address the finished file will have. Readers poll
+    /// the record; `finalize_base` + `update_meta` fill it. `wait_until` (epoch ms) says how long
+    /// the file is expected.
+    async fn reserve(
+        &self,
+        opts: &MediaSaveOptions,
+        content_type: &str,
+        wait_until: i64,
+    ) -> InfraResult<MediaSaveResult> {
+        let _ = (opts, content_type, wait_until);
+        Err("this media store cannot hold a place for a file".to_string())
+    }
 
     /// 채팅 첨부 이미지 임시 저장 — sharp variants 0, raw 그대로. 별도 디렉토리 (`user/attachments/`).
     /// 갤러리 (`user/media/`) 와 분리 — 1회성 첨부 누적 차단 + 30일 후 cleanup cron 이 자동 삭제.

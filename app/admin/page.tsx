@@ -1461,6 +1461,7 @@ function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onAp
                 files={producedFilesOf(msg)}
                 bodyText={messageBodyMarkdown(msg)}
                 shownAddresses={blockFileAddresses(msg)}
+                renderImage={(href, name) => <MdImg src={href} alt={name} />}
               />
 
               {/* 에러 — 접이식 태그 */}

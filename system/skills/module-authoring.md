@@ -168,8 +168,8 @@ exercised.
 
 ## What you hand BACK (the same underscore boundary, outbound)
 
-Your reply is `{success, data}`. The four keys below are addressed to the framework: it consumes
-them and they never reach the model. **Only these four.** An underscore you invent yourself is
+Your reply is `{success, data}`. The six keys below are addressed to the framework: it consumes
+them and they never reach the model. **Only these six.** An underscore you invent yourself is
 just a key with an underscore in it and the model reads it like any other — the framework's own
 `_cacheKey`/`_cacheMeta` are visible on purpose, for the same reason.
 
@@ -179,6 +179,8 @@ just a key with an underscore in it and the model reads it like any other — th
 | `_render: {component, props}` | draws that component in the answer — see below |
 | `_prepare: {service, …, into}` | performs the service (e.g. `tts`), fills that input field and re-runs your action once |
 | `_uploadSlots: [{slot, ttlSec?}]` | signs one upload address per slot and leaves `data.uploadUrls: {slot: address}` — needs the `upload` declaration (below). `ttlSec` defaults to 600, at most 3600. A slot is 1-64 of `A-Z a-z 0-9 _ -` |
+| `_mediaPending: [{slot, contentType, waitSec?, name?}]` | holds a place in the media store for a file still being made elsewhere (`status: "rendering"`, the final address) and leaves `data.pendingMedia: {slot: {url, slug, contentType}}` — with exactly one and no `data.media` of yours, also `data.media`, so the chat shows it as "being made" and it turns into the file when the upload to that slot arrives. `waitSec` (default 1800, at most 21600) is how long it is expected. Same slot again = same place. Needs `upload`; `contentType` must be one of its `types` |
+| `_mediaFailed: [{slot, error}]` | marks that slot's held place failed, so whatever shows it stops waiting. A place already filled stays filled |
 
 **Hand back no address the caller cannot open.** AI file access is confined to `user/`, so a
 workspace path in your `data` — `data/<you>/out.flac`, a scratch `.lrc`, a temp `.mid` — is an
@@ -333,7 +335,9 @@ takes requests from a queue and sends files back. None of them hands out the adm
   in the media store and runs your `action` with `{slot, media: {url, slug, bytes, contentType}}`
   — declare `slot` and `media` in your input. The same file posted again answers with the first
   result; a different file at the same address answers 409. If your action fails, the file stays
-  stored and the sender gets 502 — the same file again retries only your action.
+  stored and the sender gets 502 — the same file again retries only your action. Images are
+  checked by their bytes (415 when they are not the image the type claims). A slot that holds a
+  place (`_mediaPending`) is filled in place: same slug, the extension of what arrived.
 - **`publicStatus`** — `GET /api/module-status/<module>` answers with your action's `data`, no key,
   for a watcher that cannot hold one. Put nothing in that `data` you would not print on a sign:
   it is public. One answer is reused for 10 seconds.

@@ -4,6 +4,8 @@ import { createContext, useContext } from 'react';
 import React from 'react';
 import { Download, FileText, Film, Music } from 'lucide-react';
 import { AudioTransport } from './audio-transport';
+import { usePublicTranslations } from './i18n';
+import { useMediaPhase } from './media-phase';
 
 // ── The file card, shared by every surface that can be handed a document ──────────────────────
 // It started life inside the admin markdown renderer (a bare `[x.xlsx](...)` link read as an
@@ -37,24 +39,50 @@ export const AUDIO_PLAYER_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'webm', 'f
  *  들어오는 날 그때 확장자가 아니라 트랙을 보고 갈라야 한다. */
 export const VIDEO_PLAYER_EXTS = new Set(['mp4', 'm4v', 'mov']);
 
+/** Raster images a surface can show in place — the strip hands these to the surface's own image
+ *  renderer (the image norms live with the image components, not here). */
+export const IMAGE_VIEW_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif']);
+
 /** 볼 수 있는 파일의 카드 — 오디오 카드와 같은 가족, 재생기만 <video> 다. 마크다운 문단 안에
  *  들어가는 자리라 오디오 카드처럼 span 골격을 유지하되, 영상은 위아래로 쌓는 게 자연스러워
  *  타일·이름 줄 아래에 화면이 온다. */
-export function VideoFileCard({ href, name, ext }: { href: string; name: string; ext: string }) {
+export function VideoFileCard({ href, name, ext, flush }: {
+  href: string;
+  name: string;
+  ext: string;
+  /** true drops the card's own vertical margin — for a parent that owns the spacing. */
+  flush?: boolean;
+}) {
+  // Same generating detection as the image doors: a video still being made (image_gen's sibling
+  // case — a module's held place) shows "being made" here and turns into the player when the
+  // record says done.
+  const media = useMediaPhase(href, false);
+  const t = usePublicTranslations();
+  const waiting = media.phase === 'meta-wait' || media.phase === 'probe-wait';
+  const dead = media.phase === 'dead';
   return (
-    <span className="not-prose my-1.5 block max-w-md px-3 py-2 rounded-xl border border-slate-200 bg-white shadow-sm">
+    <span className={`not-prose ${flush ? '' : 'my-1.5 '}block max-w-md px-3 py-2 rounded-xl border border-slate-200 bg-white shadow-sm`}>
       <span className="flex items-center gap-2.5">
         <span className="shrink-0 w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500"><Film size={16} /></span>
         <span className="min-w-0 flex-1 text-[12px] font-semibold text-slate-700 truncate">{name}.{ext}</span>
-        <a className="shrink-0 text-slate-400 hover:text-slate-600" href={href} download title="저장"><Download size={14} /></a>
+        {!waiting && !dead && (
+          <a className="shrink-0 text-slate-400 hover:text-slate-600" href={media.probeSrc} download title="저장"><Download size={14} /></a>
+        )}
       </span>
-      {/* 세로(쇼츠) 영상이 폭 기준으로만 잡히면 카드 폭 × ~2배 높이로 채팅을 삼킨다 —
-          높이 상한 + object-contain 이 표준 UX (세로는 필러박스, 가로는 그대로).
-          모바일 캡은 45vh — 70vh 는 폰에서 세로 영상의 자연 높이와 거의 같아
-          "걸려도 안 바뀐 것처럼" 보였다(실측 2026-08-26). sm 이상 = 480px. */}
-      <video controls preload="metadata" playsInline
-        className="mt-2 w-full rounded-lg bg-black object-contain max-h-[45vh] sm:max-h-[480px]"
-        src={href} />
+      {waiting || dead ? (
+        <span className="mt-2 flex flex-col items-center justify-center gap-3 w-full aspect-video rounded-lg border border-slate-100 bg-slate-50 text-slate-500">
+          {waiting && <span className="w-6 h-6 rounded-full border-2 border-slate-300 border-t-blue-600 animate-spin" aria-hidden="true" />}
+          <span className="text-sm">{t(waiting ? 'media_view.generating_video' : 'media_view.video_failed')}</span>
+        </span>
+      ) : (
+        /* 세로(쇼츠) 영상이 폭 기준으로만 잡히면 카드 폭 × ~2배 높이로 채팅을 삼킨다 —
+           높이 상한 + object-contain 이 표준 UX (세로는 필러박스, 가로는 그대로).
+           모바일 캡은 45vh — 70vh 는 폰에서 세로 영상의 자연 높이와 거의 같아
+           "걸려도 안 바뀐 것처럼" 보였다(실측 2026-08-26). sm 이상 = 480px. */
+        <video key={media.retryTick} controls preload="metadata" playsInline
+          className="mt-2 w-full rounded-lg bg-black object-contain max-h-[45vh] sm:max-h-[480px]"
+          src={media.probeSrc} onError={media.onError} onLoadedMetadata={media.onLoad} />
+      )}
     </span>
   );
 }
@@ -64,9 +92,15 @@ export function VideoFileCard({ href, name, ext }: { href: string; name: string;
  *  타일과 재생기 안의 음표는 **다른 말을 한다** — 타일은 이 카드가 무슨 파일인지(다른 확장자
  *  카드들과 같은 자리·같은 모양), 음표는 그 막대가 소리를 다룬다는 것. 하나가 다른 하나를
  *  대신하지 않는다. 마크다운 문단 안에 들어가므로 전부 span 이고, 재생기도 그래서 span 이다. */
-export function AudioFileCard({ href, name, ext }: { href: string; name: string; ext: string }) {
+export function AudioFileCard({ href, name, ext, flush }: {
+  href: string;
+  name: string;
+  ext: string;
+  /** true drops the card's own vertical margin — for a parent that owns the spacing. */
+  flush?: boolean;
+}) {
   return (
-    <span className="not-prose my-1.5 flex items-center gap-2.5 max-w-md px-3 py-2 rounded-xl border border-slate-200 bg-white shadow-sm">
+    <span className={`not-prose ${flush ? '' : 'my-1.5 '}flex items-center gap-2.5 max-w-md px-3 py-2 rounded-xl border border-slate-200 bg-white shadow-sm`}>
       <span className="shrink-0 w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500"><Music size={16} /></span>
       <span className="min-w-0 flex-1">
         <span className="block text-[12px] font-semibold text-slate-700 truncate">{name}.{ext}</span>
@@ -206,13 +240,16 @@ export function renderedFileAddresses(text: unknown): Set<string> {
 /** Deterministic card strip for the files a turn produced. Renders nothing when `files` is
  *  absent/empty or when every entry is already linked in the body — so a message without the
  *  field (every message written before this shipped) renders exactly as it did. */
-export function ProducedFileStrip({ files, bodyText, shownAddresses }: {
+export function ProducedFileStrip({ files, bodyText, shownAddresses, renderImage }: {
   files: unknown;
   /** The message's own markdown (answer text + text blocks) — its links are deduped away. */
   bodyText?: string;
   /** Extra addresses the bubble already shows outside markdown (e.g. an Image block whose src
    *  is a .xlsx, which degrades to this very card). */
   shownAddresses?: Array<string | undefined>;
+  /** The surface's image renderer (with its generating detection). Absent = images get the
+   *  download card like any other file. */
+  renderImage?: (href: string, name: string) => React.ReactNode;
 }) {
   const seen = renderedFileAddresses(bodyText);
   for (const a of shownAddresses ?? []) {
@@ -236,9 +273,22 @@ export function ProducedFileStrip({ files, bodyText, shownAddresses }: {
     cards.push({ key, href, name, ext });
   }
   if (cards.length === 0) return null;
+  // A file reads as what it is, the same as a body link to it (MediaLink): a video plays, a
+  // sound plays, an image shows — and one still being made says so in place. The kind comes from
+  // the address, which is what the file really is; documents stay download cards.
+  const shown: React.ReactNode[] = [];
+  const downloads: React.ReactNode[] = [];
+  for (const c of cards) {
+    const kind = splitExt(baseNameOf(c.href)).ext || c.ext;
+    if (VIDEO_PLAYER_EXTS.has(kind)) shown.push(<VideoFileCard key={c.key} href={c.href} name={c.name} ext={kind} flush />);
+    else if (AUDIO_PLAYER_EXTS.has(kind)) shown.push(<AudioFileCard key={c.key} href={c.href} name={c.name} ext={kind} flush />);
+    else if (renderImage && IMAGE_VIEW_EXTS.has(kind)) shown.push(<React.Fragment key={c.key}>{renderImage(c.href, c.name)}</React.Fragment>);
+    else downloads.push(<FileCard key={c.key} href={c.href} name={c.name} ext={c.ext} flush />);
+  }
   return (
-    <div className="not-prose flex flex-wrap gap-2">
-      {cards.map(c => <FileCard key={c.key} href={c.href} name={c.name} ext={c.ext} flush />)}
+    <div className="not-prose flex flex-col gap-2">
+      {shown}
+      {downloads.length > 0 && <div className="flex flex-wrap gap-2">{downloads}</div>}
     </div>
   );
 }

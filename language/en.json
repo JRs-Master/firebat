@@ -921,7 +921,9 @@
   "media_view": {
     "generating": "Generating image…",
     "load_failed": "Could not load this image",
-    "no_address": "This image has no address"
+    "no_address": "This image has no address",
+    "generating_video": "Making the video…",
+    "video_failed": "Could not load this video"
   },
   "media": {
     "search_label": "Search media",

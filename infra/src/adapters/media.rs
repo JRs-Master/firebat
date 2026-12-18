@@ -434,6 +434,7 @@ impl IMediaPort for LocalMediaAdapter {
             error_msg: None,
             source: opts.source.clone().or_else(|| Some("ai-generated".to_string())),
             hub_owner: hub_owner.map(String::from),
+            wait_until: None,
         };
         // hub-aware meta write
         let meta_path = self.meta_path_hub(scope, hub_owner, &slug);
@@ -497,9 +498,65 @@ impl IMediaPort for LocalMediaAdapter {
             error_msg: Some(error_msg.to_string()),
             source: opts.source.clone().or_else(|| Some("ai-generated".to_string())),
             hub_owner: opts.hub_owner.clone(),
+            wait_until: None,
         };
         self.write_meta(scope, &slug, &record).await?;
         Ok(slug)
+    }
+
+    async fn reserve(
+        &self,
+        opts: &MediaSaveOptions,
+        content_type: &str,
+        wait_until: i64,
+    ) -> InfraResult<MediaSaveResult> {
+        // Admin scope only: a place is held for a module's product, never a hub visitor's.
+        if opts.hub_owner.as_deref().is_some_and(|s| !s.is_empty()) {
+            return Err("a held place is admin-scope only".to_string());
+        }
+        let scope = opts.scope.unwrap_or(MediaScope::User);
+        let ext = opts
+            .ext
+            .clone()
+            .unwrap_or_else(|| Self::ext_from_content_type(content_type).to_string());
+        let slug = self.make_slug(opts.filename_hint.as_deref(), None);
+        let record = MediaFileRecord {
+            slug: slug.clone(),
+            ext: ext.clone(),
+            content_type: content_type.to_string(),
+            bytes: 0,
+            width: None,
+            height: None,
+            created_at: Utc::now().timestamp_millis(),
+            scope: Some(scope),
+            filename_hint: opts.filename_hint.clone(),
+            prompt: opts.prompt.clone(),
+            revised_prompt: None,
+            model: opts.model.clone(),
+            size: opts.size.clone(),
+            quality: opts.quality.clone(),
+            aspect_ratio: opts.aspect_ratio.clone(),
+            reference_image: opts.reference_image.clone(),
+            variants: Vec::new(),
+            thumbnail_url: None,
+            blurhash: None,
+            status: Some("rendering".to_string()),
+            error_msg: None,
+            source: opts.source.clone(),
+            hub_owner: None,
+            wait_until: Some(wait_until),
+        };
+        self.write_meta(scope, &slug, &record).await?;
+        Ok(MediaSaveResult {
+            slug: slug.clone(),
+            url: Self::url_for(scope, &slug, &ext),
+            thumbnail_url: None,
+            variants: Vec::new(),
+            blurhash: None,
+            width: None,
+            height: None,
+            bytes: 0,
+        })
     }
 
     async fn read(

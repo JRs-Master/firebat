@@ -1264,6 +1264,12 @@ impl ModuleManager {
             self.issue_declared_upload_slots(module_name, config.as_ref(), &mut result);
         }
 
+        // Places held for files still being made elsewhere (`_mediaPending`), and places whose
+        // file is not coming (`_mediaFailed`) — so a chat card can say "being made" and then stop.
+        if result.success {
+            self.hold_declared_places(module_name, config.as_ref(), &mut result).await;
+        }
+
         Ok(result)
     }
 

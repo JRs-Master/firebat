@@ -23,6 +23,7 @@ import { compileExpression, sampleFunction, fitYRange, niceTicks, tickLabel, vie
 import { loadCdn } from '@/lib/util/load-cdn';
 import { CodeComp } from '@/app/components/CodeBlock';
 import { FileCard, MediaLink, documentTarget } from '../../../lib/file-card';
+import { useMediaPhase } from '../../../lib/media-phase';
 
 // ── 타입 ────────────────────────────────────────────────────────────────────
 interface ComponentDef {
@@ -2921,87 +2922,7 @@ function TextComp({ content }: { content: string }) {
   );
 }
 
-// ── shared media generating-detection hook ──────────────────────────────────
-// image_gen saves a grey placeholder PNG at the REAL url first (200 OK), so load success/failure
-// cannot tell "generating" apart. The truth is the media record's status: ask the sibling
-// <slug>.meta.json — poll every 3s while rendering, and on done attach a bytes version query
-// (?v=) that also self-heals placeholders cached under the old immutable header. Images enter
-// through three doors (image block / slideshow slide / markdown image); detection behind one
-// door leaves the others grey (measured 2026-08-09 — the markdown door did exactly that).
-// Load failures (404 class) get backoff retries; when they run dry the phase is dead — never
-// an eternal spinner.
-type MediaPhase = 'ok' | 'probe-wait' | 'meta-wait' | 'dead';
-const MEDIA_RETRY_DELAYS_S = [2, 3, 5, 8, 13, 21, 30, 30, 30, 30, 30, 30, 60, 60, 60, 60]; // ≈7.5분 — 생성 타임아웃(420s) 커버
-function useMediaPhase(src: string, skip: boolean) {
-  const [retryTick, setRetryTick] = useState(0);
-  const [phase, setPhase] = useState<MediaPhase>('ok');
-  const [ver, setVer] = useState<string | null>(null);
-  const attemptRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const phaseRef = useRef(phase);
-  // Meta answered 404 = the media record itself is gone — the file is never coming, so the
-  // load-failure retries fail fast instead of spinning the full 7.5-minute budget.
-  const metaMissingRef = useRef(false);
-  phaseRef.current = phase;
-  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
-  useEffect(() => {
-    if (skip) return;
-    const m = /^(\/user\/media\/[^/?#]+)\.(png|jpg|jpeg|webp|gif)$/i.exec(src ?? '');
-    if (!m) return;
-    let stop = false;
-    const metaUrl = `${m[1]}.meta.json`;
-    const started = Date.now();
-    const check = async () => {
-      try {
-        const r = await fetch(metaUrl, { cache: 'no-store' });
-        if (!r.ok) {
-          if (r.status === 404) metaMissingRef.current = true;
-          return; // no meta — behave as a plain <img> (with the fast-fail budget above)
-        }
-        if (stop) return;
-        const rec = await r.json();
-        if (stop) return;
-        const st = rec?.status;
-        if (st === 'error') { setPhase('dead'); return; }
-        if (!st || st === 'done') {
-          setVer(String(rec?.bytes ?? rec?.createdAt ?? '1'));
-          setPhase('ok');
-          return;
-        }
-        // A generation that died before finalize leaves meta 'rendering' forever (measured
-        // 2026-08-09: one long-dead image spun a generating card when pulled from the media store).
-        // A rendering far older than the 420s generation timeout reads as failed.
-        if (rec?.createdAt && Date.now() - Number(rec.createdAt) > 15 * 60 * 1000) {
-          setPhase('dead');
-          return;
-        }
-        setPhase('meta-wait');
-        if (Date.now() - started < 8 * 60 * 1000) {
-          timerRef.current = setTimeout(check, 3000);
-        } else {
-          setPhase('dead');
-        }
-      } catch { /* network noise — the image load path handles itself */ }
-    };
-    check();
-    return () => { stop = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, skip]);
-  const onError = () => {
-    if (phaseRef.current === 'meta-wait') return; // the meta poll owns this wait
-    const n = attemptRef.current;
-    const budget = metaMissingRef.current ? 2 : MEDIA_RETRY_DELAYS_S.length;
-    if (n >= budget) { setPhase('dead'); return; }
-    attemptRef.current = n + 1;
-    setPhase('probe-wait');
-    timerRef.current = setTimeout(() => setRetryTick(t => t + 1), MEDIA_RETRY_DELAYS_S[n] * 1000);
-  };
-  const onLoad = () => setPhase('ok');
-  const verSrc = ver ? `${src}${src.includes('?') ? '&' : '?'}v=${ver}` : src;
-  // Cache buster — so a cached 404 cannot make the retries spin in place.
-  const probeSrc = retryTick > 0 ? `${verSrc}${verSrc.includes('?') ? '&' : '?'}r=${retryTick}` : verSrc;
-  return { phase, probeSrc, retryTick, onLoad, onError };
-}
+// Generating detection lives in lib/media-phase (shared with the video card in lib/file-card).
 
 /** Markdown image — same norms as the image block, inside chat prose: standard height cap
  *  (mobile 320 / desktop 480), ratio preserved, centered, plus the generating detection and
