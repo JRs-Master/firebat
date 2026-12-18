@@ -1,14 +1,14 @@
 'use client';
 
 import { Ghost } from 'lucide-react';
-import { MediaLink } from '../../../lib/file-card';
+import { MediaLink, ProducedFileStrip, ProducedNames, fileAddressKey, producedFilesOf, messageBodyMarkdown, blockFileAddresses } from '../../../lib/file-card';
 import ReactMarkdown from 'react-markdown';
 import { CodeComp } from '@/app/components/CodeBlock';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
 import rehypeKatex from 'rehype-katex';
-import { ComponentRenderer } from '../../(user)/[...slug]/components';
+import { ComponentRenderer, MdImg } from '../../(user)/[...slug]/components';
 import { isSuggestionClickUserMessage, isSectionStartBlock, escapeHtmlTagMentions } from '../../admin/hooks/chat-manager';
 import { usePublicTranslations } from '../../../lib/i18n';
 import { useViewportMaxHeight } from '../../../lib/use-viewport-size';
@@ -281,74 +281,88 @@ function MessageRow({ msg }: { msg: ShareMessage }) {
   const data = msg.data && !Array.isArray(msg.data) ? msg.data : undefined;
   const blocks = data?.blocks;
   const bs = data?.buildSession;
+  const names = new Map<string, string>();
+  for (const f of producedFilesOf(msg)) {
+    const key = fileAddressKey(f.url);
+    if (key && f.name) names.set(key, f.name);
+  }
   return (
-    <div className="flex w-full gap-2 sm:gap-4 items-start">
-      <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-50 to-blue-100 border border-blue-200 items-center justify-center shadow-sm shrink-0">
-        <Ghost size={22} className="text-blue-600" />
+    <ProducedNames.Provider value={names}>
+      <div className="flex w-full gap-2 sm:gap-4 items-start">
+        <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-50 to-blue-100 border border-blue-200 items-center justify-center shadow-sm shrink-0">
+          <Ghost size={22} className="text-blue-600" />
+        </div>
+        <div className="flex flex-col gap-3 flex-1 min-w-0 sm:pt-3">
+          {Array.isArray(blocks) && blocks.length > 0 ? (
+            groupMetricRuns(blocks).map((run: any) => {
+              if (run.metricRow && run.items.length > 1) {
+                // KPI row — one renderer for the run so the metrics lay out responsively.
+                return (
+                  <ComponentRenderer
+                    key={run.key}
+                    components={run.items.map((m: any) => ({ type: m.name ?? m.type, props: m.props || {} }))}
+                  />
+                );
+              }
+              const b: any = run.metricRow ? run.items[0] : run.block;
+              const i: number = run.key;
+              // 섹션 경계 (Header / Divider) 앞에 추가 여백 — admin 대화창과 동일 규칙 (chat-manager.isSectionStartBlock)
+              const wrapCls = isSectionStartBlock(b, i) ? 'mt-5' : '';
+              if (b.type === 'text' && b.text) {
+                return (
+                  <div key={i} className={`text-slate-800 text-[15px] sm:text-[16px] font-normal sm:font-medium leading-relaxed space-y-1 ${wrapCls}`}>
+                    {/* text 블록도 firebat-render fence 분리 — 단일 text 블록(전체 답변)으로 와도 fence 가
+                        raw 코드로 안 보이게 + 블록↔텍스트 간격 일관(admin renderMarkdown 과 동일). */}
+                    {renderShareSegments(b.text)}
+                  </div>
+                );
+              }
+              if (b.type === 'html' && b.htmlContent) {
+                // iframe 렌더 — 공유 페이지에서도 동일 sandbox 적용
+                return (
+                  <iframe
+                    key={i}
+                    srcDoc={closeStrayScript(b.htmlContent)}
+                    sandbox="allow-scripts"
+                    className={`w-full border border-slate-200 rounded-xl bg-white block ${wrapCls}`}
+                    style={{ height: b.htmlHeight || iframeDefaultHeight }}
+                    title="Shared HTML"
+                  />
+                );
+              }
+              if (b.type === 'component' && b.name) {
+                return (
+                  <div key={i} className={wrapCls}>
+                    <ComponentRenderer components={[{ type: b.name, props: b.props || {} }]} />
+                  </div>
+                );
+              }
+              return null;
+            })
+          ) : msg.content ? (
+            <div className="text-slate-800 text-[15px] sm:text-[16px] font-normal sm:font-medium leading-relaxed space-y-1">
+              {/* firebat-render fence(텍스트 채널 render)는 ComponentRenderer 직접, 나머지만 마크다운 + 간격 일관 */}
+              {renderShareSegments(msg.content ?? '')}
+            </div>
+          ) : null}
+          {/* Files the turn produced — the same strip as the chat, deduped against the body. */}
+          <ProducedFileStrip
+            files={producedFilesOf(msg)}
+            bodyText={messageBodyMarkdown(msg)}
+            shownAddresses={blockFileAddresses(msg)}
+            renderImage={(href, name) => <MdImg src={href} alt={name} />}
+          />
+          {/* 읽기전용 결과 카드 — PB 진행 / suggest 선택 결과(직접 입력 포함) / 발행·예약 결과. 대화 맥락 유지. */}
+          {bs && bs.step && <ReadonlyBuildStepper bs={bs} />}
+          {Array.isArray(msg.suggestions) && msg.suggestions.length > 0 && (
+            <ReadonlySuggestCard suggestions={msg.suggestions} picked={msg.pickedSuggestion} />
+          )}
+          {Array.isArray(msg.pendingActions) && msg.pendingActions.length > 0 && (
+            <ReadonlyPendingActions actions={msg.pendingActions} />
+          )}
+        </div>
       </div>
-      <div className="flex flex-col gap-3 flex-1 min-w-0 sm:pt-3">
-        {Array.isArray(blocks) && blocks.length > 0 ? (
-          groupMetricRuns(blocks).map((run: any) => {
-            if (run.metricRow && run.items.length > 1) {
-              // KPI row — one renderer for the run so the metrics lay out responsively.
-              return (
-                <ComponentRenderer
-                  key={run.key}
-                  components={run.items.map((m: any) => ({ type: m.name ?? m.type, props: m.props || {} }))}
-                />
-              );
-            }
-            const b: any = run.metricRow ? run.items[0] : run.block;
-            const i: number = run.key;
-            // 섹션 경계 (Header / Divider) 앞에 추가 여백 — admin 대화창과 동일 규칙 (chat-manager.isSectionStartBlock)
-            const wrapCls = isSectionStartBlock(b, i) ? 'mt-5' : '';
-            if (b.type === 'text' && b.text) {
-              return (
-                <div key={i} className={`text-slate-800 text-[15px] sm:text-[16px] font-normal sm:font-medium leading-relaxed space-y-1 ${wrapCls}`}>
-                  {/* text 블록도 firebat-render fence 분리 — 단일 text 블록(전체 답변)으로 와도 fence 가
-                      raw 코드로 안 보이게 + 블록↔텍스트 간격 일관(admin renderMarkdown 과 동일). */}
-                  {renderShareSegments(b.text)}
-                </div>
-              );
-            }
-            if (b.type === 'html' && b.htmlContent) {
-              // iframe 렌더 — 공유 페이지에서도 동일 sandbox 적용
-              return (
-                <iframe
-                  key={i}
-                  srcDoc={closeStrayScript(b.htmlContent)}
-                  sandbox="allow-scripts"
-                  className={`w-full border border-slate-200 rounded-xl bg-white block ${wrapCls}`}
-                  style={{ height: b.htmlHeight || iframeDefaultHeight }}
-                  title="Shared HTML"
-                />
-              );
-            }
-            if (b.type === 'component' && b.name) {
-              return (
-                <div key={i} className={wrapCls}>
-                  <ComponentRenderer components={[{ type: b.name, props: b.props || {} }]} />
-                </div>
-              );
-            }
-            return null;
-          })
-        ) : msg.content ? (
-          <div className="text-slate-800 text-[15px] sm:text-[16px] font-normal sm:font-medium leading-relaxed space-y-1">
-            {/* firebat-render fence(텍스트 채널 render)는 ComponentRenderer 직접, 나머지만 마크다운 + 간격 일관 */}
-            {renderShareSegments(msg.content ?? '')}
-          </div>
-        ) : null}
-        {/* 읽기전용 결과 카드 — PB 진행 / suggest 선택 결과(직접 입력 포함) / 발행·예약 결과. 대화 맥락 유지. */}
-        {bs && bs.step && <ReadonlyBuildStepper bs={bs} />}
-        {Array.isArray(msg.suggestions) && msg.suggestions.length > 0 && (
-          <ReadonlySuggestCard suggestions={msg.suggestions} picked={msg.pickedSuggestion} />
-        )}
-        {Array.isArray(msg.pendingActions) && msg.pendingActions.length > 0 && (
-          <ReadonlyPendingActions actions={msg.pendingActions} />
-        )}
-      </div>
-    </div>
+    </ProducedNames.Provider>
   );
 }
 

@@ -32,7 +32,7 @@ import { createShareLink, copyToClipboard } from './hooks/share-helper';
 import { copyText } from '../../lib/clipboard';
 import { Message, PendingAction, StepStatus } from './types';
 import { useViewportMaxHeight } from '../../lib/use-viewport-size';
-import { MediaLink, ProducedFileStrip, ProducedNames, fileAddressKey, type ProducedFile } from '../../lib/file-card';
+import { MediaLink, ProducedFileStrip, ProducedNames, fileAddressKey, producedFilesOf, messageBodyMarkdown, blockFileAddresses } from '../../lib/file-card';
 import { logger } from '../../lib/util/logger';
 import { apiGet, apiPost } from '../../lib/api-fetch';
 import { parseSkillMd, skillToMd } from '../../lib/util/skill-md';
@@ -1241,59 +1241,6 @@ function BuildCard({ stages: rawStages, loading, building, buildStatus, liveStep
 // The backend stamps `producedFiles` on the answering message: the files the turn actually
 // wrote, counted server-side. Everything here is defensive — the field is absent on every
 // message written before it shipped, and those must render byte-identically to today.
-
-/** The turn's produced files. Canonical home = the message `data` payload (Rust
- *  `message_data_json`), which is what both surfaces persist and replay; a top-level
- *  `producedFiles` (the shape data_json badges take) is accepted too so neither wiring order
- *  leaves the strip blank. Anything else → empty, i.e. no strip. */
-function producedFilesOf(msg: Message): ProducedFile[] {
-  const m = msg as unknown as Record<string, unknown>;
-  const data = m.data;
-  const fromData = data && typeof data === 'object' && !Array.isArray(data)
-    ? (data as Record<string, unknown>).producedFiles
-    : undefined;
-  const raw = Array.isArray(fromData) ? fromData : m.producedFiles;
-  return Array.isArray(raw) ? (raw as ProducedFile[]) : [];
-}
-
-/** The markdown this bubble ACTUALLY renders — its links are the ones the reader can already
- *  see, so the strip subtracts them. The precedence below mirrors the render branch: blocks win
- *  over `content`, and the two texts are NOT interchangeable. Measured 2026-08-12: the answer
- *  arrived twice — `content` carried a live markdown link to the xlsx, the text block carried
- *  the same link wrapped in backticks (the model quoted it as code). Reading both made the strip
- *  believe the file was already on screen and suppress its card, while the screen showed a code
- *  span nobody can click: the produced file had no card at all. Only what renders counts. */
-function messageBodyMarkdown(msg: Message): string {
-  const blocks = (msg.data as { blocks?: unknown[] } | undefined)?.blocks;
-  if (Array.isArray(blocks) && blocks.length > 0) {
-    const parts: string[] = [];
-    for (const b of blocks) {
-      const bo = b as Record<string, unknown> | null;
-      if (bo && typeof bo === 'object' && typeof bo.text === 'string') parts.push(bo.text);
-    }
-    return parts.join('\n\n');
-  }
-  return msg.content ?? '';
-}
-
-/** Addresses the bubble shows outside markdown: a component block's own address prop. An Image
- *  block pointing at a .xlsx degrades to the very same FileCard (lib/file-card), so a produced
- *  file delivered that way is already on screen. Shallow by design — a URL buried in chart data
- *  is not a card, and treating it as one would suppress a real file. */
-function blockFileAddresses(msg: Message): string[] {
-  const blocks = (msg.data as { blocks?: unknown[] } | undefined)?.blocks;
-  if (!Array.isArray(blocks)) return [];
-  const out: string[] = [];
-  for (const b of blocks) {
-    const props = (b as { props?: unknown } | null)?.props;
-    if (!props || typeof props !== 'object') continue;
-    for (const k of ['src', 'url', 'href']) {
-      const v = (props as Record<string, unknown>)[k];
-      if (typeof v === 'string' && v) out.push(v);
-    }
-  }
-  return out;
-}
 
 /** The bubble, wrapped in its own produced-file names.
  *
