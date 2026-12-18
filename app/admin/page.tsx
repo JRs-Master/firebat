@@ -1283,11 +1283,9 @@ function MessageBubble(props: Parameters<typeof MessageBubbleInner>[0]) {
   );
 }
 
-function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onApprovePending, onRejectPending, onApprovePendingAction, shareContext, hubContext, buildCard, building, buildStatus, liveStep, avatar, outside, hero }: {
+function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onApprovePending, onRejectPending, onApprovePendingAction, shareContext, hubContext, buildCard, building, buildStatus, liveStep, avatar, outside }: {
   msg: Message;
   loading: boolean;
-  /** Whose conversation this is, when it is not Firebat's — the opening hero shows their name and icon. */
-  hero?: { title: string; iconUrl?: string };
   /** Who answers, when it is not Firebat — drawn in the avatar tile in place of the ghost. */
   avatar?: React.ReactNode;
   /** The text was written outside Firebat (a talk partner) — markdown only, never HTML. */
@@ -1317,9 +1315,7 @@ function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onAp
   const [reschedule, setReschedule] = useState<{ planId: string; value: string } | null>(null);
   // 초기 인사 메시지 — 히어로 (스크롤에 밀려 올라가며 사라짐)
   if (msg.id === 'system-init') {
-    return hero
-      ? <BrandHero title={hero.title} iconUrl={hero.iconUrl} className="py-20 sm:py-32" />
-      : <BrandHero title="Firebat" tagline="Just Imagine. Firebat Runs." className="py-20 sm:py-32" />;
+    return <BrandHero title="Firebat" tagline="Just Imagine. Firebat Runs." className="py-20 sm:py-32" />;
   }
 
   if (msg.role === 'user') {
@@ -2472,13 +2468,9 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
       : [];
     if (talkLoadFailed) out.push({ id: 'talk:load-failed', role: 'system', content: '', error: t('talk.load_failed') });
     if (talkSendError) out.push({ id: 'talk:send-failed', role: 'system', content: '', error: talkSendError });
-    // Opens on the hero, as every conversation does.
+    // Opens on Firebat's hero, as every conversation here does — the partner talks inside Firebat.
     return [INIT_MESSAGE, ...out];
   }, [activeTalkPartner, talkThread, talkLoadFailed, talkSendError, t]);
-  const talkHero = useMemo(
-    () => (activeTalkPartner ? { title: talkLabel(activeTalkPartner, lang), iconUrl: activeTalkPartner.icon } : undefined),
-    [activeTalkPartner, lang],
-  );
   const listMessages = talkMessages ?? messages;
   // Opening a thread, going back to the chat and the owner's own line land at the newest line. A
   // new last line otherwise follows the rule the chat has: only a reader already at the bottom is
@@ -2965,7 +2957,6 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                   buildStatus={msg.id === buildingAnchor ? buildStatus : undefined}
                   liveStep={msg.id === buildingAnchor ? liveStep : undefined}
                   avatar={talkAvatar}
-                  hero={talkHero}
                   outside={!!activeTalkPartner}
                 />
               );
