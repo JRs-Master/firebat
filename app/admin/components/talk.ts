@@ -225,6 +225,9 @@ export function dataUrlToBlob(url: string): Blob | null {
 /** Files one line may carry — the partner's `attach` hands out at most this many addresses. */
 export const TALK_MAX_FILES = 10;
 
+/** Where the open thread is remembered, beside the open conversation (`firebat_active_conv`). */
+export const TALK_STORAGE_KEY = 'firebat_active_talk';
+
 /** Sends one line to the partner, with the files it carries uploaded first through the partner's
  *  signed upload addresses. A file keeps its own name; a pasted picture is named image.<ext>.
  *  Throws with a message the screen can show. */

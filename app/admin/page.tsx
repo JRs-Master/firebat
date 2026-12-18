@@ -29,7 +29,7 @@ import { readSetting, writeSetting, setSettingsKeyPrefix } from './hooks/setting
 import { useTranslations, useLang } from '../../lib/i18n';
 import { usePolling } from '../../lib/hooks/use-polling';
 import { claimedType, acceptAttr } from '../../lib/ext-mime';
-import { talkLabel, readTalk, latestTheirs, newestAt, talkSeen, markTalkSeen, talkToMessages, dataUrlToBlob, sendToPartner, TALK_MAX_FILES, type TalkPartner, type TalkThread } from './components/talk';
+import { talkLabel, readTalk, latestTheirs, newestAt, talkSeen, markTalkSeen, talkToMessages, dataUrlToBlob, sendToPartner, TALK_MAX_FILES, TALK_STORAGE_KEY, type TalkPartner, type TalkThread } from './components/talk';
 import { THINKING_STATUS, isSuggestionClickUserMessage, isSectionStartBlock, escapeHtmlTagMentions } from './hooks/chat-manager';
 import { createShareLink, copyToClipboard } from './hooks/share-helper';
 import { copyText } from '../../lib/clipboard';
@@ -2385,7 +2385,15 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
   // state is never touched by a thread, so nothing in it is lost by looking away.
   const { lang } = useLang();
   const [talkPartners, setTalkPartners] = useState<TalkPartner[]>([]);
-  const [talkWith, setTalkWith] = useState<string | null>(null);
+  const [talkWith, setTalkWithState] = useState<string | null>(null);
+  // The open thread is remembered the way the open conversation is, so a reload opens it again.
+  const setTalkWith = useCallback((module: string | null) => {
+    setTalkWithState(module);
+    try {
+      if (module) localStorage.setItem(TALK_STORAGE_KEY, module);
+      else localStorage.removeItem(TALK_STORAGE_KEY);
+    } catch { /* storage unavailable: the thread is simply not reopened */ }
+  }, []);
   const [talkUnread, setTalkUnread] = useState<Record<string, boolean>>({});
   const [talkLastAt, setTalkLastAt] = useState<Record<string, number>>({});
   const [talkThread, setTalkThread] = useState<TalkThread | null>(null);
@@ -2399,9 +2407,18 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
   useEffect(() => {
     if (hubContext) return;
     apiGet<{ success: boolean; partners?: TalkPartner[] }>('/api/settings/modules/talk-partners', { category: 'talk' })
-      .then(r => { if (r.success && Array.isArray(r.partners)) setTalkPartners(r.partners); })
+      .then(r => {
+        if (!r.success || !Array.isArray(r.partners)) return;
+        const partners = r.partners;
+        setTalkPartners(partners);
+        let saved: string | null = null;
+        try { saved = localStorage.getItem(TALK_STORAGE_KEY); } catch { /* nothing to reopen */ }
+        if (!saved) return;
+        if (partners.some(p => p.module === saved)) setTalkWithState(prev => prev ?? saved);
+        else setTalkWith(null);
+      })
       .catch(() => { /* no partners is the right reading of a failed lookup */ });
-  }, [hubContext]);
+  }, [hubContext, setTalkWith]);
   // The rows' unread dot and time, for the threads that are not open — the open one keeps itself.
   usePolling({
     interval: 60000,
