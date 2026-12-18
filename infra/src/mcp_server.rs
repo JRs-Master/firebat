@@ -1201,12 +1201,12 @@ impl McpToolHandler for SysmodToolHandler {
                         .await
                 }
             };
-            let ui_decl = cfg
-                .as_ref()
-                .and_then(|c| c.get("uiOnly"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            if firebat_core::utils::pending_tools::is_ui_only_value(&ui_decl, action_name) {
+            // Dual-home, like the FC and pipeline gates: the action's own catalog row
+            // (`"uiOnly": true`) ∨ the legacy top-level list. Reading only the list let every
+            // row-declared screen action through on this transport once the rows became the home.
+            let gates = self.module_manager.action_gates(&module_name).await;
+            let cfg_val = cfg.unwrap_or(Value::Null);
+            if firebat_core::utils::pending_tools::ui_only_gated(&cfg_val, &gates, action_name) {
                 return Ok(serde_json::json!({
                     "success": false,
                     "error": firebat_core::utils::pending_tools::ui_only_refusal(
@@ -3331,6 +3331,50 @@ mod module_door_tests {
 
     fn sig_of(path: &str) -> String {
         path.rsplit("sig=").next().unwrap().to_string()
+    }
+
+    /// A screen action declared on its catalog row is refused on the shared executor rung — the
+    /// row is the home, and the MCP gate read only the legacy top-level list.
+    #[tokio::test]
+    async fn row_declared_ui_only_is_refused_over_mcp() {
+        let (dir, mm, _vault) = workspace(
+            "uionly",
+            serde_json::json!({
+                "name": "door",
+                "runtime": "python",
+                "actionCatalog": { "actions": [
+                    { "id": "landed", "name": "landed", "uiOnly": true },
+                    { "id": "count", "name": "count" }
+                ]},
+                "input": { "type": "object", "properties": { "action": { "type": "string" } } }
+            }),
+        );
+        let rung = SysmodToolHandler { module_name: None, module_manager: mm.clone() };
+        let out = rung
+            .call(serde_json::json!({ "module": "door", "action": "landed" }))
+            .await
+            .unwrap();
+        assert_eq!(out["success"], false, "{out}");
+        assert_eq!(out["uiOnly"], true, "{out}");
+        // The legacy top-level list still closes the gate on its own.
+        std::fs::write(
+            dir.join("user/modules/door/config.json"),
+            serde_json::json!({
+                "name": "door",
+                "runtime": "python",
+                "uiOnly": ["count"],
+                "input": { "type": "object", "properties": { "action": { "type": "string" } } }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let rung = SysmodToolHandler { module_name: None, module_manager: mm };
+        let out = rung
+            .call(serde_json::json!({ "module": "door", "action": "count" }))
+            .await
+            .unwrap();
+        assert_eq!(out["uiOnly"], true, "{out}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn now() -> i64 {
