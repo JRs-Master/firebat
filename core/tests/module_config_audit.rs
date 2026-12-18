@@ -42,6 +42,12 @@ const KNOWN_KEYS: &[&str] = &[
     "pageExport",
     // doors from outside without the admin key (reader: core/src/managers/module_upload.rs)
     "mcpAccess", "upload", "publicStatus",
+    // which action answers a core tool when this module comes first in its capability's order
+    // (reader: ModuleManager::serve_capability in core/src/managers/module_upload.rs)
+    "capabilityAction",
+    // a partner the owner talks with directly (reader: /api/settings/modules/talk-partners route
+    // -> chat screen pinned row + TalkView)
+    "talk",
 ];
 
 /// Field types the settings UI can render — READ OUT OF THE RENDERER, not listed here. A

@@ -508,6 +508,11 @@ fn document_ext_for_content_type(content_type: &str) -> Option<&'static str> {
         "application/vnd.hancom.hwpx" | "application/haansofthwpx" | "application/hwp+zip" => {
             Some("hwpx")
         }
+        // Files handed over in a conversation (an outside assistant's archive, notes, a table).
+        "application/zip" | "application/x-zip-compressed" => Some("zip"),
+        "text/markdown" => Some("md"),
+        "text/plain" => Some("txt"),
+        "text/csv" => Some("csv"),
         _ => None,
     }
 }
@@ -520,7 +525,9 @@ fn document_magic_ok(binary: &[u8], ext: &str) -> bool {
     }
     match ext {
         "pdf" => binary.starts_with(b"%PDF"),
-        // docx / xlsx / pptx / hwpx — all ZIP (OOXML / OCF): PK\x03\x04
+        // Text has no signature; what makes it text is that it decodes and holds no NUL.
+        "md" | "txt" | "csv" => !binary.contains(&0) && std::str::from_utf8(binary).is_ok(),
+        // docx / xlsx / pptx / hwpx / zip — all ZIP (OOXML / OCF): PK\x03\x04
         _ => binary.starts_with(b"PK\x03\x04"),
     }
 }
@@ -2066,7 +2073,16 @@ mod tests {
             Some("pptx")
         );
         assert_eq!(super::document_ext_for_content_type("application/vnd.hancom.hwpx"), Some("hwpx"));
-        assert_eq!(super::document_ext_for_content_type("text/plain"), None);
+        assert_eq!(super::document_ext_for_content_type("text/markdown"), Some("md"));
+        assert_eq!(super::document_ext_for_content_type("application/zip"), Some("zip"));
+        assert_eq!(super::document_ext_for_content_type("text/html"), None);
+        assert!(super::document_magic_ok("# 제목\n본문".as_bytes(), "md"));
+        assert!(super::document_magic_ok(b"a,b\n1,2\n", "csv"));
+        assert!(super::document_magic_ok(b"PK\x03\x04\x14\x00\x00\x00", "zip"));
+        // Not text: a NUL, or bytes that do not decode.
+        assert!(!super::document_magic_ok(b"abc\x00def", "txt"));
+        assert!(!super::document_magic_ok(b"\xff\xfe\xfd\xfc", "md"));
+        assert!(!super::document_magic_ok(b"plain words", "zip"));
 
         assert!(super::document_magic_ok(b"%PDF-1.7\n%\xe2\xe3", "pdf"));
         assert!(super::document_magic_ok(b"PK\x03\x04\x14\x00\x06\x00", "docx"));

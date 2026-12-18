@@ -128,6 +128,10 @@ impl LocalMediaAdapter {
             "application/vnd.hancom.hwpx" | "application/haansofthwpx" | "application/hwp+zip" => {
                 "hwpx"
             }
+            "application/zip" | "application/x-zip-compressed" => "zip",
+            "text/markdown" => "md",
+            "text/plain" => "txt",
+            "text/csv" => "csv",
             _ => "bin",
         }
     }
@@ -165,6 +169,11 @@ impl LocalMediaAdapter {
                 | "application/vnd.hancom.hwpx"
                 | "application/haansofthwpx"
                 | "application/hwp+zip"
+                | "application/zip"
+                | "application/x-zip-compressed"
+                | "text/markdown"
+                | "text/plain"
+                | "text/csv"
         ) {
             "document"
         } else {
