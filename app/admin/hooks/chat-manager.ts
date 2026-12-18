@@ -18,7 +18,7 @@
 import type { Message, StepStatus, PendingAction } from '../types';
 import koMessages from '../../../language/ko.json';
 import enMessages from '../../../language/en.json';
-import { inlineFormatTagsToMarkdown } from '../../../lib/util/md';
+import { inlineFormatTagsToMarkdown, escapeRawHtmlTags } from '../../../lib/util/md';
 
 // ── Fallback i18n keys — language/*.json 단일 source (2026-05-13) ───────────
 // 사용자가 useTranslations 으로 변환 (useChat hook 안). reducer pure 영역에서는
@@ -107,44 +107,14 @@ export function isSectionStartBlock(
   return block.name === 'Header' || block.name === 'Divider';
 }
 
-/** AI 가 설명 텍스트에 HTML 태그 이름을 백틱 없이 써서 rehype-raw 가 실제 HTML 요소로
- *  파싱해버리는 문제 방어. 예: "`</header>`로 교정" 이라고 써야 하는데 "</header>로 교정"
- *  으로 쓰면 `</header>` 가 빈 HTML 요소로 렌더되어 앞 글자가 사라져 보임.
- *  블록 + 인라인 포맷 태그를 모두 escape — AI 가 답변에서 마크다운/HTML 을 설명하며 literal
- *  태그(`<strong>` 등)를 쓰면 rehypeRaw 가 실제 태그로 실행한다. 특히 짝 안 맞는 인라인 포맷
- *  태그는 닫힘 전까지 뒤 텍스트를 통째로 굵게/이탤릭 번지게 한다 (닫는 `</strong>` 이 코드펜스로
- *  갈려 안 닫히는 케이스). 굵게는 `**bold**`(→ renderMarkdown 이 <strong> 주입)로 충분하므로
- *  raw 인라인 HTML 은 literal 텍스트로 보여주는 게 안전. 이미 코드펜스(```) 안이면 건드리지 않음.
- *  (옛엔 인라인 태그를 "정상 렌더되도록" 일부러 뒀으나, 그게 bold 번짐의 root 라 escape 로 전환.) */
+/** Literal HTML tags in answer text show as inline code instead of being drawn — the model writes
+ *  `</header>` or `<strong>` while explaining markup, and rehype-raw would render them (an empty
+ *  element eating the text before it, or the rest of the answer turned bold). Paired <strong>/<em>
+ *  become markdown first so intended emphasis survives. Which tags stay real and how code is
+ *  skipped live in escapeRawHtmlTags. */
 export function escapeHtmlTagMentions(text: string): string {
   if (!text) return text;
-  // 짝 맞는 인라인 포맷 태그(<strong>x</strong> 등)는 먼저 마크다운으로 변환 → 굵게 의도 보존.
-  // (변환 안 하면 아래 백틱 escape 가 `<strong>` 를 인라인코드(회색 박스)로 죽여 안 굵게가 된다.)
-  text = inlineFormatTagsToMarkdown(text);
-  const HTML_TAGS = [
-    'header', 'footer', 'article', 'main', 'nav', 'section', 'aside',
-    'div', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup',
-    'ul', 'ol', 'li', 'dl', 'dt', 'dd',
-    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-    'form', 'input', 'select', 'option', 'textarea',
-    'iframe', 'html', 'body', 'head', 'script', 'style', 'meta', 'link',
-    'template', 'slot', 'canvas', 'svg',
-    // 인라인/포맷 태그 — bold/italic 번짐의 root (특히 strong/em/b/i). 짝 안 맞으면 뒤 텍스트 오염.
-    // ⚠️ 'br' 은 제외 — void element 라 짝-불일치 번짐이 원천 불가한데, 마크다운 표 셀 안 줄바꿈의
-    // 표준 관행(`셀 내용<br>다음 줄`)이라 escape 하면 회색 칩으로 죽는다(2026-07-06 실측).
-    // rehypeRaw 가 실제 <br> 로 렌더 = 의도된 줄바꿈.
-    'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'ins', 'mark',
-    'small', 'sub', 'sup', 'code', 'pre', 'kbd', 'samp', 'var',
-    'a', 'span', 'abbr', 'cite', 'q', 'blockquote', 'p', 'hr', 'img',
-  ];
-  const tagAlt = HTML_TAGS.join('|');
-  const tagPattern = new RegExp(`</?(?:${tagAlt})(?:\\s[^>]*)?\\/?>`, 'gi');
-  // 코드펜스 블록은 건너뛰고 바깥 텍스트만 처리
-  const parts = text.split(/(```[\s\S]*?```)/g);
-  return parts.map((p, i) => {
-    if (i % 2 === 1) return p; // 코드펜스 원본 유지
-    return p.replace(tagPattern, m => `\`${m}\``);
-  }).join('');
+  return escapeRawHtmlTags(inlineFormatTagsToMarkdown(text), tag => `\`${tag}\``);
 }
 
 export function hasVisible(m: Message): boolean {

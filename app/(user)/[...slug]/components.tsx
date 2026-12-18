@@ -18,7 +18,7 @@ import { formatCompactNumber } from '../../../lib/util/number';
 import { apiPost } from '../../../lib/api-fetch';
 import { logger } from '../../../lib/util/logger';
 import { TIME } from '../../../lib/util/time';
-import { inlineFormatTagsToMarkdown, maskMath, highlightMarksToHtml, splitFirebatRender, closeStrayScript } from '../../../lib/util/md';
+import { inlineFormatTagsToMarkdown, escapeRawHtmlTags, maskMath, highlightMarksToHtml, splitFirebatRender, closeStrayScript } from '../../../lib/util/md';
 import { compileExpression, sampleFunction, fitYRange, niceTicks, tickLabel, viewSegments } from '../../../lib/util/function-plot';
 import { loadCdn } from '@/lib/util/load-cdn';
 import { CodeComp } from '@/app/components/CodeBlock';
@@ -4107,15 +4107,10 @@ function mdBoldFix(s: string): string {
   return highlightMarksToHtml(s.replace(/\*\*([^\n*]+?)\*\*/g, '<strong>$1</strong>').replace(/\*\*/g, ''));
 }
 
-// 인식되는 HTML 태그만 (math 의 `<` 는 안 건드림). admin chat-manager 의 escapeHtmlTagMentions 와 동일 취지.
-// ⚠️ 'br' 은 제외 — void element 라 번짐 불가 + 마크다운 표 셀 줄바꿈의 표준 관행이라 살려서 rehypeRaw 가
-// 실제 줄바꿈으로 렌더(2026-07-06 실측 — escape 시 literal 텍스트로 죽음). admin 목록과 동기.
-const HTML_TAG_RE = /<\/?(?:strong|b|em|i|u|s|strike|del|ins|mark|small|sub|sup|code|pre|kbd|samp|var|a|span|abbr|cite|q|blockquote|p|hr|img|div|table|thead|tbody|tfoot|tr|td|th|ul|ol|li|dl|dt|dd|h[1-6]|section|article|header|footer|nav|aside|main|form|input|select|option|textarea|script|style|iframe|svg|canvas|template)(?:\s[^>]*)?\/?>/gi;
-/** AI 가 렌더 텍스트에 literal HTML 태그(`<strong>` 등)를 글로 쓰면 rehypeRaw 가 실제 태그로 실행 →
- *  짝 안 맞으면 뒤 텍스트까지 굵게/이탤릭 번진다. 인식되는 HTML 태그를 entity 로 escape 해 literal
- *  텍스트로 표시 (mdBoldFix 의 의도된 <strong> 주입은 escape 이후라 정상 렌더). */
+/** Literal HTML tags in page prose show as text (entities) instead of being drawn — same rule as the
+ *  chat's escapeHtmlTagMentions; mdBoldFix's own <strong>/<mark> come after this and render. */
 function escapeHtmlTags(s: string): string {
-  return s.replace(HTML_TAG_RE, (m) => m.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+  return escapeRawHtmlTags(s, (tag) => tag.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
 }
 /** prose 텍스트 → 마크다운 렌더 준비 단일 로직: 개행 정규화 → AI raw HTML escape → **bold** 주입.
  *  rehypeRaw 와 함께 쓰는 모든 마크다운 렌더(TextComp / InlineMd / AlertComp) 공용. 숫자/구조 값

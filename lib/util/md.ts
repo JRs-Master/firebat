@@ -92,6 +92,30 @@ export function highlightMarksToHtml(s: string): string {
     .join('');
 }
 
+// One left-to-right pass over prose, so each piece is read the way markdown reads it: a backslashed
+// backtick is a literal (it opens no code), then code fences, inline code of two or one backticks,
+// autolinks (`<https://…>`, `<name@host>` — markdown makes these links, never HTML), and last
+// anything the browser's HTML tokenizer would start a tag with — `<` + a letter up to the next `>`,
+// its name ending at whitespace, `/` or `>` (so `<base/href=…>` is a tag, as it is to the browser).
+const RAW_HTML_SCAN = /(\\`)|(```[\s\S]*?```)|(``[^`]+(?:`[^`]+)*``)|(`[^`\n]+`)|(<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>)|(<\/?[A-Za-z][^\s/>]*(?:[\s/][^>]*)?>)/g;
+// The one tag kept as real HTML: a bare line break, the way a markdown table cell breaks a line.
+const KEPT_RAW_TAG = /^<\/?br\s*\/?>$/i;
+
+/**
+ * Text written as an HTML tag is shown as that text, everywhere outside code — only a bare `<br>`
+ * stays a real tag. The prose renderers parse raw HTML (rehype-raw) with nothing sanitising after
+ * them, so whatever passes here is drawn: a stray `</strong>` bolds the rest of an answer, and a
+ * `<base>`, `<object>` or `<embed>` copied from a page the model read acts on the page itself.
+ * Escaping a list of known tags let every unlisted one through; this keeps the one tag that is
+ * wanted and escapes the rest. `show` decides how an escaped tag reads (inline code, or entities).
+ */
+export function escapeRawHtmlTags(text: string, show: (tag: string) => string): string {
+  if (!text || !text.includes('<')) return text;
+  return text.replace(RAW_HTML_SCAN, (m: string, _bs, _fence, _code2, _code1, _autolink, tag: string | undefined) =>
+    tag && !KEPT_RAW_TAG.test(tag) ? show(tag) : m,
+  );
+}
+
 export function inlineFormatTagsToMarkdown(text: string): string {
   if (!text) return text;
   // 코드펜스 블록은 건너뛰고 바깥 텍스트만 변환 (HTML 태그 설명 예시 보존).
