@@ -24,6 +24,8 @@
 
 const API_BASE = 'https://api.telegram.org';
 const TIMEOUT = 15000;
+// How much of the message a reply answers is quoted to the AI.
+const QUOTE_MAX = 1000;
 
 let raw = '';
 process.stdin.setEncoding('utf-8');
@@ -175,7 +177,11 @@ function handleParseWebhook(data) {
   }
   const text = String(msg.text || '').trim();
   if (!text) return out(true, null, { proceed: false, note: 'no text (sticker/photo/etc.)' });
-  return out(true, null, { proceed: true, prompt: text, replyArgs: { chatId } });
+  // A reply is about the message it answers, which may be one the AI never saw (a notice a schedule sent):
+  // that message goes along as a quote.
+  const quoted = String(msg.reply_to_message?.text || msg.reply_to_message?.caption || '').trim().slice(0, QUOTE_MAX);
+  const prompt = quoted ? `${quoted.split('\n').map(l => `> ${l}`).join('\n')}\n\n${text}` : text;
+  return out(true, null, { proceed: true, prompt, replyArgs: { chatId } });
 }
 
 /** 텔레그램 서버에 이 인스턴스의 수신 URL 등록. secret 은 선언된 TELEGRAM_WEBHOOK_SECRET —
