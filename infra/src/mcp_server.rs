@@ -613,7 +613,7 @@ async fn handle_rpc(
                 }
             }
         }
-        "notifications/initialized" => (StatusCode::NO_CONTENT, Json(Value::Null)).into_response(),
+        m if m.starts_with("notifications/") => notification_accepted(),
         other => rpc_error(
             req.id.unwrap_or(Value::Null),
             -32601,
@@ -622,6 +622,14 @@ async fn handle_rpc(
     }
         })))
         .await
+}
+
+/// A JSON-RPC notification is accepted and never answered. Streamable HTTP: the server "MUST
+/// return HTTP status code 202 Accepted with no body". This sent 204 for `initialized` (and
+/// "method not found" for every other notification), and a client that takes only 202 stopped
+/// right after `initialize` — Muse's template client, 2026-12-18.
+fn notification_accepted() -> axum::response::Response {
+    StatusCode::ACCEPTED.into_response()
 }
 
 fn rpc_success(id: Value, result: Value) -> axum::response::Response {
@@ -3140,7 +3148,8 @@ async fn dispatch_method(
                 }
             }
         }
-        "notifications/initialized" => Ok(None),
+        // Any notification, not only `initialized` — a notification gets no reply, error included.
+        m if m.starts_with("notifications/") => Ok(None),
         other => Err((-32601, format!("method not found: {}", other))),
     }
 }
@@ -3148,6 +3157,20 @@ async fn dispatch_method(
 #[cfg(test)]
 mod parity_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_notification_is_accepted_with_no_body() {
+        let resp = notification_accepted();
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(body.is_empty(), "202 carries no body: {body:?}");
+        // stdio answers no notification either — `cancelled` used to come back as "method not found".
+        let state = Arc::new(McpServerState::new(Arc::new(NoVault)));
+        for m in ["notifications/initialized", "notifications/cancelled", "notifications/roots/list_changed"] {
+            assert!(matches!(dispatch_method(&state, m, &Value::Null).await, Ok(None)), "{m}");
+        }
+        assert!(dispatch_method(&state, "nope/unknown", &Value::Null).await.is_err());
+    }
 
     fn fa_like_config() -> Value {
         serde_json::json!({
