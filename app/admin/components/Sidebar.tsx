@@ -84,6 +84,10 @@ interface SidebarProps {
   hubMode?: boolean;
   /** Hub page mode 이면 share-helper 의 createShareLink 분기 인자. */
   hubShareContext?: { slug: string; apiToken: string; sessionId: string };
+  /** Modules declaring `talk` — pinned above the conversations, one thread each. */
+  talkPartners?: { module: string; name: string; unread: boolean }[];
+  activeTalk?: string | null;
+  onSelectTalk?: (module: string) => void;
 }
 
 export function Sidebar({
@@ -95,6 +99,9 @@ export function Sidebar({
   mobileOpen, onMobileOpenChange,
   hubMode,
   hubShareContext,
+  talkPartners = [],
+  activeTalk = null,
+  onSelectTalk,
 }: SidebarProps) {
   const t = useTranslations();
   const renameInputId = useId();
@@ -1339,6 +1346,22 @@ export function Sidebar({
             </button>
           </div>
           <div className="flex-1 overflow-y-auto overscroll-contain p-1.5 space-y-0.5 scrolltext">
+            {talkPartners.map(p => {
+              const active = p.module === activeTalk;
+              return (
+                <div
+                  key={`talk:${p.module}`}
+                  onClick={() => { onSelectTalk?.(p.module); if (isMobile) closeSidebar(); }}
+                  className={`flex items-center gap-2 px-3 py-2.5 rounded-lg cursor-pointer transition-colors border ${
+                    active ? 'bg-blue-50 border-blue-100' : 'border-transparent hover:bg-slate-100'
+                  }`}
+                >
+                  <Sparkles size={12} className={`shrink-0 ${active ? 'text-blue-500' : 'text-slate-400'}`} />
+                  <p className={`flex-1 min-w-0 text-[12px] font-semibold truncate ${active ? 'text-blue-700' : 'text-slate-700'}`}>{p.name}</p>
+                  <span className={`shrink-0 w-2 h-2 rounded-full ${p.unread && !active ? 'bg-blue-600' : 'bg-transparent'}`} />
+                </div>
+              );
+            })}
             {conversations.length === 0 && (
               <p className="text-[12px] text-slate-400 text-center py-6">대화 내역이 없습니다.</p>
             )}

@@ -26,7 +26,9 @@ import { SourceTags } from './components/SourceTags';
 import { ComponentRenderer, MdImg } from '../(user)/[...slug]/components';
 import { useChat } from './hooks/useChat';
 import { readSetting, writeSetting, setSettingsKeyPrefix } from './hooks/settings-manager';
-import { useTranslations } from '../../lib/i18n';
+import { useTranslations, useLang } from '../../lib/i18n';
+import { usePolling } from '../../lib/hooks/use-polling';
+import { TalkView, talkLabel, readTalk, latestTheirs, talkSeen, type TalkPartner } from './components/TalkView';
 import { THINKING_STATUS, isSuggestionClickUserMessage, isSectionStartBlock, escapeHtmlTagMentions } from './hooks/chat-manager';
 import { createShareLink, copyToClipboard } from './hooks/share-helper';
 import { copyText } from '../../lib/clipboard';
@@ -2350,6 +2352,40 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
     refreshConversations,
   } = useChat(aiModel, refreshSidebar, hubChatContext);
 
+  // ── Talk partners (modules declaring `talk`) — a thread pinned above the conversations ──
+  // Selecting one lays its thread over the chat; selecting a conversation lifts it again. The
+  // chat underneath stays mounted, so nothing in it is lost by looking away.
+  const { lang } = useLang();
+  const [talkPartners, setTalkPartners] = useState<TalkPartner[]>([]);
+  const [talkWith, setTalkWith] = useState<string | null>(null);
+  const [talkUnread, setTalkUnread] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (hubContext) return;
+    apiGet<{ success: boolean; partners?: TalkPartner[] }>('/api/settings/modules/talk-partners', { category: 'talk' })
+      .then(r => { if (r.success && Array.isArray(r.partners)) setTalkPartners(r.partners); })
+      .catch(() => { /* no partners is the right reading of a failed lookup */ });
+  }, [hubContext]);
+  usePolling({
+    interval: 60000,
+    enabled: talkPartners.length > 0,
+    onTick: async () => {
+      const seen = talkSeen();
+      const next: Record<string, boolean> = {};
+      await Promise.all(talkPartners.map(async p => {
+        if (p.module === talkWith) { next[p.module] = false; return; }
+        try {
+          const latest = latestTheirs((await readTalk(p)).messages);
+          next[p.module] = !!latest && latest > (seen[p.module] ?? '');
+        } catch { next[p.module] = false; }
+      }));
+      setTalkUnread(next);
+    },
+  });
+  const markTalkSeen = useCallback((module: string) => {
+    setTalkUnread(prev => (prev[module] ? { ...prev, [module]: false } : prev));
+  }, []);
+  const activeTalkPartner = talkPartners.find(p => p.module === talkWith) ?? null;
+
   const imageInputRef = useRef<HTMLInputElement>(null);
   // ── 녹음 버튼 — 미디어 반입 통로의 채팅 표면 ──────────────────────────────────
   // 마이크 → MediaRecorder → data URL → /api/media/upload (이미지와 같은 문). 업로드가 끝나면
@@ -2594,10 +2630,13 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
       <Sidebar
         onRefreshTree={refreshSidebar}
         conversations={conversations}
-        activeConvId={activeConvId}
+        activeConvId={activeTalkPartner ? '' : activeConvId}
         activeMessages={messages}
-        onSelectConv={handleSelectConv}
-        onNewConv={handleNewConv}
+        onSelectConv={(id: string) => { setTalkWith(null); handleSelectConv(id); }}
+        onNewConv={() => { setTalkWith(null); handleNewConv(); }}
+        talkPartners={talkPartners.map(p => ({ module: p.module, name: talkLabel(p, lang), unread: !!talkUnread[p.module] }))}
+        activeTalk={activeTalkPartner?.module ?? null}
+        onSelectTalk={(module: string) => setTalkWith(module)}
         onDeleteConv={handleDeleteConv}
         onRefreshChats={refreshConversations}
         aiModel={aiModel}
@@ -2987,6 +3026,8 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
             )}
           </div>
         </div>
+
+        {activeTalkPartner && <TalkView partner={activeTalkPartner} onSeen={markTalkSeen} />}
 
         {/* Hub page mode = 익명 방문자라 admin 전용 모달 (FileEditor / SettingsModal /
             SystemModuleSettings) 자동 mount 차단 — 사이드바 진입 경로 자체도 차단되어 있어
