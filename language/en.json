@@ -1018,7 +1018,6 @@
     "files_default": "Use as the default for this kind"
   },
   "talk": {
-    "waiting": "Answering",
     "making_image": "Making the image",
     "making_video": "Making the video",
     "failed": "Could not be made",
@@ -1028,6 +1027,10 @@
     "upload_failed": "Upload failed",
     "too_large": "Up to {mb}MB",
     "unsupported": "This file type cannot be sent",
-    "too_many": "Up to {n} files at a time"
+    "too_many": "Up to {n} files at a time",
+    "clear": "Clear conversation",
+    "clear_confirm": "This clears the conversation with {name}. It cannot be undone.",
+    "clear_ok": "Clear",
+    "clear_failed": "Could not clear"
   }
 }

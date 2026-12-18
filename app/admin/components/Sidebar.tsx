@@ -3,7 +3,7 @@
 import { useId, useState, useEffect, useCallback, useRef } from 'react';
 import { compareName } from '../../../lib/util/sort-name';
 import { useQueryClient } from '@tanstack/react-query';
-import { FolderTree, MessageSquare, ChevronRight, ChevronDown, ChevronLeft, Plus, Trash2, Globe, Pencil, ExternalLink, Settings, Package, FileCode, Clock, MoreHorizontal, Eye, EyeOff, Lock, PanelLeftClose, Share2, CheckCheck, FolderOpen, LayoutTemplate, Brain, NotebookText, Calendar as CalendarIcon, Sparkles, RotateCcw, X, BookOpen, BookText, Download, Loader2, Palette } from 'lucide-react';
+import { FolderTree, MessageSquare, ChevronRight, ChevronDown, ChevronLeft, Plus, Trash2, Globe, Pencil, ExternalLink, Settings, Package, FileCode, Clock, MoreHorizontal, Eye, EyeOff, Lock, PanelLeftClose, Share2, CheckCheck, FolderOpen, LayoutTemplate, Brain, NotebookText, Calendar as CalendarIcon, Sparkles, RotateCcw, X, BookOpen, BookText, Download, Loader2, Palette, Eraser } from 'lucide-react';
 import { FileEditor } from './FileEditor';
 import { AnchoredMenu, CascadeMenuItem } from './Menu';
 import { CronPanel, ScheduleModal } from './CronPanel';
@@ -85,9 +85,10 @@ interface SidebarProps {
   /** Hub page mode 이면 share-helper 의 createShareLink 분기 인자. */
   hubShareContext?: { slug: string; apiToken: string; sessionId: string };
   /** Modules declaring `talk` — pinned above the conversations, one thread each. */
-  talkPartners?: { module: string; name: string; unread: boolean; icon?: string; lastAt?: number }[];
+  talkPartners?: { module: string; name: string; unread: boolean; icon?: string; lastAt?: number; canClear?: boolean }[];
   activeTalk?: string | null;
   onSelectTalk?: (module: string) => void;
+  onClearTalk?: (module: string) => void;
 }
 
 export function Sidebar({
@@ -102,6 +103,7 @@ export function Sidebar({
   talkPartners = [],
   activeTalk = null,
   onSelectTalk,
+  onClearTalk,
 }: SidebarProps) {
   const t = useTranslations();
   const renameInputId = useId();
@@ -1352,7 +1354,7 @@ export function Sidebar({
                 <div
                   key={`talk:${p.module}`}
                   onClick={() => { onSelectTalk?.(p.module); if (isMobile) closeSidebar(); }}
-                  className={`flex items-center gap-2 px-3 py-2.5 rounded-lg cursor-pointer transition-colors border ${
+                  className={`group flex items-center gap-2 px-3 py-2.5 rounded-lg cursor-pointer transition-colors border ${
                     active ? 'bg-blue-50 border-blue-100' : 'border-transparent hover:bg-slate-100'
                   }`}
                 >
@@ -1375,6 +1377,21 @@ export function Sidebar({
                     <p className="text-[10px] text-slate-400 mt-0.5">{p.lastAt ? formatDate(p.lastAt) : '\u00a0'}</p>
                   </div>
                   <span className={`shrink-0 w-2 h-2 rounded-full ${p.unread && !active ? 'bg-blue-600' : 'bg-transparent'}`} />
+                  {/* A partner's row cannot be deleted — it is the module — but its thread can be
+                      emptied, from the same place a conversation's delete sits. */}
+                  {p.canClear && onClearTalk && (
+                    <span className={rowActionsClass(active)}>
+                      <Tooltip label={t('talk.clear')}>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); onClearTalk(p.module); }}
+                          className="p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 active:bg-red-100 rounded transition-colors"
+                          aria-label={t('talk.clear')}
+                        >
+                          <Eraser size={11} />
+                        </button>
+                      </Tooltip>
+                    </span>
+                  )}
                 </div>
               );
             })}

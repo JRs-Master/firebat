@@ -475,12 +475,13 @@ system/modules/<name>/
 
 #### `talk` — 주인이 바로 말을 거는 상대 (2026-12-18)
 ```jsonc
-"talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" }, "icon": "icon.svg" }
+"talk": { "send": "say", "read": "thread", "attach": "attach", "clear": "clear", "label": { "ko": "뮤즈", "en": "Muse" }, "icon": "icon.svg" }
 ```
 - 켜진 모듈이 선언하면 채팅 화면 대화 목록 맨 위에 그 모듈 줄이 고정되고(두 줄 — 이름 · 마지막 말 시각), 누르면 **같은 채팅 창**에 그 상대와의 대화가 그려진다 — 파이어뱃 모델 없이 입력창이 상대에게 보낸다(1호 = muse — 핑으로 깨어나 답하는 바깥 도우미). 다른 점은 답 쪽 아바타(유령 대신 `icon`)와 입력창의 플랜 모드 · 이미지 토글이 빠지는 것뿐. 리더 = `/api/settings/modules/talk-partners` → `page.tsx`(고정 줄 · 대화를 메시지로 바꾸는 `components/talk.ts`).
 - `icon`(선택) = 모듈 폴더 안 파일 이름 하나(폴더 · `..` 없이) · `.svg` · `.png` · `.webp` · 64KB 이하 — 라우트가 data URL 로 실어 목록 줄 아이콘과 답 아바타에 쓴다. 없거나 조건 밖이면 기본 아이콘(목록 ✦ · 아바타 유령).
 - `send` = `{text, files?: [{url, name, contentType}]}` · `read` = `{messages: [{id, from: me|them, text, at, files?, status?, error?, attachments?}], waiting}`(id 는 시간순 — 안 읽음 비교 · 상대 글은 마크다운, raw HTML 은 안 그린다 · `at` 의 최신값이 목록 줄 시각) · `attach`(선택 · `upload` 필요) = `{count}` → `_uploadSlots` — 화면이 입력창에 붙인 그림을 그 주소로 올리고 주소를 `send` 에 싣는다. 형식은 `upload.types`, 크기는 `upload.maxBytes` 로 보내기 전에 걸러진다.
-- `send` · `attach` 행은 `uiOnly`(주인 대신 말하는 액션) · `read` 는 열어 둔다(일반 채팅에서 모델이 「뮤즈가 뭐라고 했어」를 읽게).
+- `clear`(선택) = 인자 없이 대화를 비운다 — 줄은 모듈이라 지울 수 없으니 다시 시작하는 길이 이것이다. 선언했을 때만 목록 줄에 「대화 비우기」(대화 삭제 단추 자리)가 생기고, 대화가 가리키던 파일은 미디어 창고에 남는다.
+- `send` · `attach` · `clear` 행은 `uiOnly`(주인 대신 말하는 액션) · `read` 는 열어 둔다(일반 채팅에서 모델이 「뮤즈가 뭐라고 했어」를 읽게).
 
 #### 모듈 내장 이미지 — `assets/` 디렉토리 (2026-07-18)
 모듈 디렉토리의 `assets/` 에 둔 이미지는 `/module-assets/<module>/<file>` 로 공개 서빙된다(system·user 공통, Rust axum route → next.config rewrite). 확장자 allowlist(png/jpg/jpeg/webp/gif/svg/ico) + 세그먼트 charset 가드 + CSP/nosniff(svg XSS 완화) + `Cache-Control: public,max-age=3600`. 페이지·render 블록에서 안정 URL 로 참조 — base64 인라인·외부 URL 의존이 필요 없어진다.
@@ -542,7 +543,7 @@ system/modules/<name>/
 | `pageExport` | Sidebar 페이지 내보내기 메뉴를 켜진 모듈 선언에서 파생 (`{action, label}`) | 프론트 (`page-exports` 라우트) |
 | `_prepare` (출력 선언) | 플랫폼 서비스 수행 → `into` 칸 주입 → 같은 액션 1회 재실행 (1호 = sing 보컬 TTS) | `ModuleManager.run` (`IPrepareServicePort`) |
 | `mcpAccess` / `upload` + `_uploadSlots` (+ `_mediaPending` · `_mediaFailed`) / `publicStatus` | 모듈 전용 MCP 열쇠 / 서명 업로드 주소 → 미디어 창고(잡아 둔 자리면 그 자리) → 선언 액션 / 열쇠 없는 상태 조회 | `mcp_server`(module_key · /upload · /module-status) + `ModuleManager`(`module_upload.rs`) |
-| `talk` | 주인과 바로 대화하는 상대 — 채팅 목록 고정 줄 + 같은 채팅 창(`send` · `read` · `attach` · `icon`) | 프론트 (`talk-partners` 라우트 → `page.tsx` · `components/talk.ts`) |
+| `talk` | 주인과 바로 대화하는 상대 — 채팅 목록 고정 줄 + 같은 채팅 창(`send` · `read` · `attach` · `clear` · `icon`) | 프론트 (`talk-partners` 라우트 → `page.tsx` · `components/talk.ts`) |
 | 인자 `collection` | 설정 보관함 rows 를 인자 값과 E5 랭킹해 `_collectionMatches.<param>` 주입 (한↔영 별칭) | `ModuleManager`(`inject_collection_matches`) |
 | `settings_fields[].type:"files"` | 복수 파일 보관함 — 참조 목록 `[{url,name,alias,default?}]`, blob 은 미디어 창고 소유, `accept` 확장자 제한 | 설정 화면 + 미디어 창고 |
 

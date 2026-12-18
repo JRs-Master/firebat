@@ -27,6 +27,8 @@ export type TalkPartner = {
   read: string;
   label: unknown;
   attach?: string;
+  /** The action that empties the thread, when the partner declares one. */
+  clear?: string;
   accept?: string[];
   maxBytes?: number;
   /** The module's declared icon as a data URL — the chat's avatar for this partner. */
@@ -65,6 +67,17 @@ export function talkLabel(p: TalkPartner, lang: string): string {
     if (typeof v === 'string' && v.trim()) return v;
   }
   return p.module;
+}
+
+/** Empties the thread through the partner's own `clear` action. */
+export async function clearTalk(p: TalkPartner): Promise<void> {
+  if (!p.clear) throw new Error('no clear action');
+  const res = await apiPost<{ success: boolean; error?: string }>(
+    '/api/module/run',
+    { module: p.module, data: { action: p.clear } },
+    { category: 'talk' },
+  );
+  if (!res.success) throw new Error(res.error || 'clear failed');
 }
 
 export async function readTalk(p: TalkPartner): Promise<TalkThread> {
@@ -129,7 +142,7 @@ const isPicture = (f: TalkFile) =>
  *  file being made with no held place yet in a row under the answer that carries it. */
 export function talkToMessages(
   thread: TalkThread,
-  words: { notAnswered: string; failed: string; waiting: string; making: (kind: string) => string },
+  words: { notAnswered: string; failed: string; making: (kind: string) => string },
 ): Message[] {
   const msgs = thread.messages;
   const at = new Map<string, number>();
@@ -202,8 +215,9 @@ export function talkToMessages(
       out.push({ id: `${m.id}:error`, role: 'system', content: '', error: m.error || words.notAnswered });
     }
     for (const a of under.get(m.id) ?? []) theirs(a);
+    // The chat's own pending row — 생각중... until the answer takes its place as 답변완료.
     if (m.status === 'waiting' || m.status === 'processing') {
-      out.push({ id: `talk:waiting:${m.id}`, role: 'system', content: '', isThinking: true, statusText: words.waiting });
+      out.push({ id: `talk:waiting:${m.id}`, role: 'system', content: '', isThinking: true });
     }
   }
   return out;

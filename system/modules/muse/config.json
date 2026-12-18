@@ -26,7 +26,7 @@
     ]
   },
   "publicStatus": { "action": "status" },
-  "talk": { "send": "say", "read": "thread", "attach": "attach", "label": "Muse", "icon": "icon.svg" },
+  "talk": { "send": "say", "read": "thread", "attach": "attach", "clear": "clear", "label": "Muse", "icon": "icon.svg" },
   "actionCatalog": {
     "envelope": "{ \"action\": \"<id>\", ...params at top level }",
     "actions": [
@@ -100,6 +100,13 @@
         "description": "뮤즈와 주고받은 말과 파일 — 오래된 것부터, 답을 기다리는 말이 있는지"
       },
       {
+        "id": "clear",
+        "name": "뮤즈와 나눈 대화 비우기",
+        "domain": "대화",
+        "description": "뮤즈 대화창의 말을 모두 지운다 — 미디어 창고의 파일은 남는다. 돌려주는 것 = 지운 말 수",
+        "uiOnly": true
+      },
+      {
         "id": "inbox",
         "name": "답할 말 가져가기 (뮤즈용)",
         "domain": "대화",
@@ -120,7 +127,7 @@
     "properties": {
       "action": {
         "type": "string",
-        "description": "request = queue a new image or video; imagine = (framework) an image_gen call when Muse comes first in the image-generation order; get = one request by id; recent = latest requests; list = (the generator) take waiting requests; fail = (the generator) report a request it could not make; uploaded = (framework) a file arrived; status = waiting requests and messages; say = (screen) the owner's message to Muse; attach = (screen) upload addresses for the files say will carry; thread = the conversation with Muse; inbox = (Muse) take waiting messages with history and upload slots; answer = (Muse) reply in the conversation; fail also takes a message id"
+        "description": "request = queue a new image or video; imagine = (framework) an image_gen call when Muse comes first in the image-generation order; get = one request by id; recent = latest requests; list = (the generator) take waiting requests; fail = (the generator) report a request it could not make; uploaded = (framework) a file arrived; status = waiting requests and messages; say = (screen) the owner's message to Muse; attach = (screen) upload addresses for the files say will carry; thread = the conversation with Muse; clear = (screen) empty the conversation; inbox = (Muse) take waiting messages with history and upload slots; answer = (Muse) reply in the conversation; fail also takes a message id"
       },
       "type": {
         "type": "string",

@@ -7,7 +7,8 @@ polls without a key.
 
 The owner and Muse also talk here. The chat screen sends with `say` and reads with `thread`;
 Muse takes waiting messages with `inbox` (a lease, like `list`), uploads any files to the
-addresses that come with them and replies with `answer`. One conversation, one thread.
+addresses that come with them and replies with `answer`. One conversation, one thread, which the
+owner can empty with `clear`.
 
 State: data/muse/requests.json and data/muse/talk.json (cwd = Firebat workspace root), guarded by
 one file lock.
@@ -477,6 +478,14 @@ INBOX_NEXT = ("Answer each with answer {to: [its id], text (markdown), files?: [
               "Could not answer: fail {id, error}. A message you took comes back after 30 minutes unanswered.")
 
 
+def act_clear(_inp):
+    """The owner empties the conversation from the chat screen. Files stay in the media store."""
+    with locked():
+        n = len(load_talk()["messages"])
+        save_talk({"messages": [], "uploads": {}})
+    out(True, {"cleared": n})
+
+
 def act_inbox(inp):
     try:
         limit = max(1, min(int(inp.get("limit") or 5), 20))
@@ -544,7 +553,8 @@ def act_answer(inp):
         owners = {m["id"]: m for m in t["messages"] if m["who"] == "owner"}
         missing = [x for x in to if x not in owners]
         if missing:
-            return out(False, error=f"no owner message {', '.join(missing)} — inbox lists the ids")
+            return out(False, error=f"no owner message {', '.join(missing)} — the owner may have cleared "
+                                    "the conversation; inbox lists the open ones")
         files = []
         for f in files_in:
             up = t["uploads"].get(f["slot"])
@@ -606,6 +616,7 @@ ACTIONS = {
     "say": act_say,
     "attach": act_attach,
     "thread": act_thread,
+    "clear": act_clear,
     "inbox": act_inbox,
     "answer": act_answer,
 }

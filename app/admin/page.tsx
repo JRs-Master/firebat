@@ -13,6 +13,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeKatex from 'rehype-katex';
 import { maskMath, highlightMarksToHtml, splitFirebatRender, closeStrayScript, cleanMarkdown, groupMetricRuns } from '../../lib/util/md';
 import { Sidebar } from './components/Sidebar';
+import { confirmDialog, alertDialog } from './components/Dialog';
 import { FileEditor } from './components/FileEditor';
 import { SettingsModal } from './components/SettingsModal';
 import { SystemModuleSettings } from './components/SystemModuleSettings';
@@ -29,7 +30,7 @@ import { readSetting, writeSetting, setSettingsKeyPrefix } from './hooks/setting
 import { useTranslations, useLang } from '../../lib/i18n';
 import { usePolling } from '../../lib/hooks/use-polling';
 import { claimedType, acceptAttr } from '../../lib/ext-mime';
-import { talkLabel, readTalk, latestTheirs, newestAt, talkSeen, markTalkSeen, talkToMessages, dataUrlToBlob, sendToPartner, TALK_MAX_FILES, TALK_STORAGE_KEY, type TalkPartner, type TalkThread } from './components/talk';
+import { talkLabel, readTalk, latestTheirs, newestAt, talkSeen, markTalkSeen, talkToMessages, dataUrlToBlob, sendToPartner, clearTalk, TALK_MAX_FILES, TALK_STORAGE_KEY, type TalkPartner, type TalkThread } from './components/talk';
 import { THINKING_STATUS, isSuggestionClickUserMessage, isSectionStartBlock, escapeHtmlTagMentions } from './hooks/chat-manager';
 import { createShareLink, copyToClipboard } from './hooks/share-helper';
 import { copyText } from '../../lib/clipboard';
@@ -2479,7 +2480,6 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
       ? talkToMessages(talkThread, {
           notAnswered: t('talk.not_answered'),
           failed: t('talk.failed'),
-          waiting: t('talk.waiting'),
           making: (kind: string) => (kind === 'video' ? t('talk.making_video') : t('talk.making_image')),
         })
       : [];
@@ -2510,9 +2510,51 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
       if (el) el.scrollTop = el.scrollHeight;
     });
   }, [talkMessages, talkWith, chatContainerRef, isNearBottomRef]);
+  // A reader at the bottom stays at the bottom while the page changes size under them: an answer
+  // that replaces its thinking row and gains its copy/share row, a card that loads, a thread
+  // answer, the keyboard shrinking the list. Count-based following (useChat) only sees a new
+  // message, so a finished answer used to end below the composer until scrolled by hand.
+  const listObserverRef = useRef<ResizeObserver | null>(null);
+  const chatContentRef = useCallback((node: HTMLDivElement | null) => {
+    listObserverRef.current?.disconnect();
+    listObserverRef.current = null;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const el = chatContainerRef.current;
+      if (el && isNearBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(node);
+    if (node.parentElement) ro.observe(node.parentElement);
+    listObserverRef.current = ro;
+  }, [chatContainerRef, isNearBottomRef]);
   const talkAvatar = activeTalkPartner?.icon
     ? <img src={activeTalkPartner.icon} alt="" className="w-[22px] h-[22px]" />
     : undefined;
+  // 비우기 on a partner's row: the partner's own action empties the thread; files stay in the media
+  // store. An open thread redraws empty; the row's time goes with its messages.
+  const talkClear = useCallback(async (module: string) => {
+    const p = talkPartners.find(x => x.module === module);
+    if (!p?.clear) return;
+    const ok = await confirmDialog({
+      title: t('talk.clear'),
+      message: t('talk.clear_confirm', { name: talkLabel(p, lang) }),
+      okLabel: t('talk.clear_ok'),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await clearTalk(p);
+    } catch (e) {
+      await alertDialog({ title: t('talk.clear_failed'), message: e instanceof Error ? e.message : String(e), danger: true });
+      return;
+    }
+    setTalkLastAt(prev => { const next = { ...prev }; delete next[module]; return next; });
+    setTalkUnread(prev => (prev[module] ? { ...prev, [module]: false } : prev));
+    if (talkWithRef.current === module) {
+      setTalkThread(null);
+      void loadTalk();
+    }
+  }, [talkPartners, lang, t, loadTalk]);
   // The composer's send while a thread is open: the line and the attached picture go to the
   // partner (the picture through the partner's own upload addresses), then the thread is read.
   const talkSend = useCallback(async () => {
@@ -2826,7 +2868,8 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
         activeMessages={messages}
         onSelectConv={(id: string) => { setTalkWith(null); handleSelectConv(id); }}
         onNewConv={() => { setTalkWith(null); handleNewConv(); }}
-        talkPartners={talkPartners.map(p => ({ module: p.module, name: talkLabel(p, lang), unread: !!talkUnread[p.module], icon: p.icon, lastAt: talkLastAt[p.module] }))}
+        talkPartners={talkPartners.map(p => ({ module: p.module, name: talkLabel(p, lang), unread: !!talkUnread[p.module], icon: p.icon, lastAt: talkLastAt[p.module], canClear: !!p.clear }))}
+        onClearTalk={talkClear}
         activeTalk={activeTalkPartner?.module ?? null}
         onSelectTalk={(module: string) => setTalkWith(module)}
         onDeleteConv={handleDeleteConv}
@@ -2855,7 +2898,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
 
         {/* 메시지 목록 */}
         <div ref={chatContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 md:px-12 pt-4 md:pt-16 scrolltext">
-          <div className="w-full md:w-[70%] max-w-6xl mx-auto space-y-10">
+          <div ref={chatContentRef} className="w-full md:w-[70%] max-w-6xl mx-auto space-y-10">
             {(() => {
               // An open talk thread is drawn by the same list — its messages stand in for the chat's.
               const messages = listMessages;

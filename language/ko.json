@@ -1018,7 +1018,6 @@
     "files_default": "이 종류의 대표 파일로 씁니다"
   },
   "talk": {
-    "waiting": "답변 중입니다",
     "making_image": "그림을 만들고 있습니다",
     "making_video": "영상을 만들고 있습니다",
     "failed": "만들지 못했습니다",
@@ -1028,6 +1027,10 @@
     "upload_failed": "올리지 못했습니다",
     "too_large": "{mb}MB까지 보낼 수 있습니다",
     "unsupported": "보낼 수 없는 형식입니다",
-    "too_many": "한 번에 {n}개까지 보낼 수 있습니다"
+    "too_many": "한 번에 {n}개까지 보낼 수 있습니다",
+    "clear": "대화 비우기",
+    "clear_confirm": "{name} 대화를 비웁니다. 되돌릴 수 없습니다.",
+    "clear_ok": "비우기",
+    "clear_failed": "비우지 못했습니다"
   }
 }

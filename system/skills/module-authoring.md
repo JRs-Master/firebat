@@ -354,7 +354,7 @@ the conversations, and that row shows the thread in the chat window itself, with
 in between — the composer sends to your module.
 
 ```jsonc
-"talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" }, "icon": "icon.svg" }
+"talk": { "send": "say", "read": "thread", "attach": "attach", "clear": "clear", "label": { "ko": "뮤즈", "en": "Muse" }, "icon": "icon.svg" }
 ```
 
 - `icon` (optional) is a file in your module folder — a bare name, `.svg`, `.png` or `.webp`, at
@@ -372,7 +372,10 @@ in between — the composer sends to your module.
 - `attach` (optional, needs `upload`) gets `{count}` and returns `_uploadSlots` — the screen posts
   the picture attached in the composer to its address, then sends the address with the message.
   Your `upload.types` and `upload.maxBytes` are checked before anything is posted.
-- Mark `send` and `attach` rows `"uiOnly": true`: they speak for the owner. `read` can stay open,
+- `clear` (optional) takes nothing and empties the thread. The row cannot be deleted (it is your
+  module), so this is how the owner starts over; the row offers it only when declared. Files the
+  thread pointed to stay in the media store.
+- Mark `send`, `attach` and `clear` rows `"uiOnly": true`: they speak for the owner. `read` can stay open,
   so the Firebat model can read what was said when the owner asks about it.
 
 ## Answering a core tool's call (`capabilityAction`)

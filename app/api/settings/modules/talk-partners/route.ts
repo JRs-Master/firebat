@@ -10,6 +10,8 @@ type Partner = {
   label: unknown;
   /** Action that hands out upload addresses for files the owner sends (`_uploadSlots`). */
   attach?: string;
+  /** Action that empties the thread — the row offers 비우기 only when declared. */
+  clear?: string;
   /** What the module's `upload` declaration takes — the picker offers these, nothing else. */
   accept?: string[];
   maxBytes?: number;
@@ -38,7 +40,7 @@ async function talkIcon(scope: string, module: string, file: unknown): Promise<s
 /** GET /api/settings/modules/talk-partners — which modules the owner can talk with directly.
  *
  *  Derived from declarations: an enabled module whose config declares
- *  `talk: { send, read, attach?, label?, icon? }` is a conversation partner — `send` takes
+ *  `talk: { send, read, attach?, clear?, label?, icon? }` is a conversation partner — `send` takes
  *  `{text, files?}`, `read` returns the thread, `attach` returns upload addresses (its `upload`
  *  declaration sets the types and size), `icon` names a picture in the module folder. The chat
  *  screen pins one row per partner above the conversations and opens its thread in the chat. */
@@ -51,7 +53,7 @@ export const GET = withAuth(async () => {
     const cfg = await getConfig({ name: m.name });
     if (!cfg.ok || !cfg.data || typeof cfg.data !== 'object') return;
     const config = cfg.data as { talk?: unknown; upload?: unknown };
-    const decl = config.talk as { send?: unknown; read?: unknown; attach?: unknown; label?: unknown; icon?: unknown } | undefined;
+    const decl = config.talk as { send?: unknown; read?: unknown; attach?: unknown; clear?: unknown; label?: unknown; icon?: unknown } | undefined;
     if (!decl || typeof decl.send !== 'string' || typeof decl.read !== 'string') return;
     if (partners.some((p) => p.module === m.name)) return;
     const partner: Partner = { module: m.name, send: decl.send, read: decl.read, label: decl.label ?? null };
@@ -61,6 +63,7 @@ export const GET = withAuth(async () => {
       partner.accept = Array.isArray(upload.types) ? upload.types.filter((t): t is string => typeof t === 'string') : [];
       if (typeof upload.maxBytes === 'number' && upload.maxBytes > 0) partner.maxBytes = upload.maxBytes;
     }
+    if (typeof decl.clear === 'string') partner.clear = decl.clear;
     const icon = await talkIcon((m as { scope?: string }).scope ?? 'system', m.name, decl.icon);
     if (icon) partner.icon = icon;
     partners.push(partner);
