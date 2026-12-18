@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal, isPrincipalError } from '../../../../../lib/principal';
 import { createShare } from '../../../../../lib/api-gen/conversation';
 import { getBaseUrl } from '../../../../../lib/base-url';
+import { shareSnapshot } from '../../../../../lib/share-snapshot';
 
 /**
  * POST /api/hub/[slug]/share — 익명 hub 방문자의 자기 대화 공유.
@@ -27,7 +28,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const type = body.type === 'turn' ? 'turn' : 'full';
   const conversationId = typeof body.conversationId === 'string' ? body.conversationId : undefined;
   const dedupKey = typeof body.dedupKey === 'string' && body.dedupKey ? body.dedupKey : undefined;
-  const messages = Array.isArray(body.messages) ? body.messages : null;
+  // Only what the share page draws is kept — see lib/share-snapshot.
+  const messages = Array.isArray(body.messages) ? shareSnapshot(body.messages) : null;
   if (!messages || messages.length === 0) {
     return NextResponse.json({ success: false, error: '공유할 메시지가 없습니다' }, { status: 400 });
   }

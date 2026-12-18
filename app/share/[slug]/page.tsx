@@ -3,6 +3,7 @@ import { getShare } from '../../../lib/api-gen/conversation';
 import { SharedMessageList } from './client';
 import { resolveSiteUrl } from '../../../lib/site-url';
 import { safeJsonParse } from '../../../lib/util/json';
+import { shareSnapshot } from '../../../lib/share-snapshot';
 
 export const dynamic = 'force-dynamic'; // 매 요청마다 DB 조회 (공유 만료 실시간 반영)
 
@@ -21,7 +22,9 @@ async function loadShare(slug: string): Promise<NormalizedShare | null> {
   const res = await getShare({ slug: slug });
   if (!res.ok || !res.data || !res.data.slug) return null;
   const pb = res.data;
-  const messages = safeJsonParse<Array<{ role?: string; content?: string }>>(pb.messagesJson, []) ?? [];
+  // Trimmed again on the way out: a snapshot stored before the write side trimmed it still
+  // carries hidden fields, and whatever this returns reaches the browser.
+  const messages = shareSnapshot(safeJsonParse<unknown[]>(pb.messagesJson, []) ?? []) as Array<{ role?: string; content?: string }>;
   return {
     slug: pb.slug,
     title: pb.title,

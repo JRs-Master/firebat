@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createShare } from '../../../lib/api-gen/conversation';
 import { withAuth } from '../../../lib/with-api-error';
 import { getBaseUrl } from '../../../lib/base-url';
+import { shareSnapshot } from '../../../lib/share-snapshot';
 
 /**
  * POST /api/share — 공유 링크 생성 (인증 필수, admin 만)
@@ -19,7 +20,8 @@ export const POST = withAuth(async (req: NextRequest, _ctx, auth) => {
   const type = body.type === 'turn' ? 'turn' : 'full';
   const conversationId = typeof body.conversationId === 'string' ? body.conversationId : undefined;
   const dedupKey = typeof body.dedupKey === 'string' && body.dedupKey ? body.dedupKey : undefined;
-  const messages = Array.isArray(body.messages) ? body.messages : null;
+  // Only what the share page draws is kept — see lib/share-snapshot.
+  const messages = Array.isArray(body.messages) ? shareSnapshot(body.messages) : null;
   if (!messages || messages.length === 0) {
     return NextResponse.json({ success: false, error: '공유할 메시지가 없습니다' }, { status: 400 });
   }
