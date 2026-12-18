@@ -3,7 +3,10 @@
 // ping, say. The owner talks with them in the chat window itself: no Firebat model in between, so
 // nothing here runs tools. `send` takes {text, files?: [{url, name, contentType}]}; `read` returns
 //   {messages: [{id, from: 'me'|'them', text, at, files?, status?, error?,
-//                attachments?: [{kind, status, url?, error?}]}], waiting}
+//                attachments?: [{kind, slot?, status, url?, error?}]}], waiting}
+// A file still being made already has a place in the media store; the module re-holds it
+// (`_mediaPending`, idempotent) and the place comes back as data.pendingMedia [{slot, url}], so
+// the chat shows that file's own card in its making state, as it does for any file being made.
 // `attach` returns upload addresses (`_uploadSlots` → data.uploadUrls) for the files a message
 // will carry; the module's `upload` declaration decides the types and the size. `icon` is a file in
 // the module folder, handed to the screen as a data URL.
@@ -26,7 +29,7 @@ export type TalkPartner = {
 };
 
 export type TalkFile = { url: string; name?: string; contentType?: string };
-export type TalkAttachment = { kind: string; status: 'making' | 'done' | 'failed'; url?: string; error?: string };
+export type TalkAttachment = { kind: string; slot?: string; status: 'making' | 'done' | 'failed'; url?: string; error?: string };
 export type TalkMessage = {
   id: string;
   from: 'me' | 'them';
@@ -38,7 +41,12 @@ export type TalkMessage = {
   error?: string;
   attachments?: TalkAttachment[];
 };
-export type TalkThread = { messages: TalkMessage[]; waiting: boolean };
+export type TalkThread = {
+  messages: TalkMessage[];
+  waiting: boolean;
+  /** Held places of files still being made, by slot — what their cards point at. */
+  places?: Record<string, TalkFile>;
+};
 
 /** The partner's name: a string, or {ko, en} picked by the screen language. */
 export function talkLabel(p: TalkPartner, lang: string): string {
@@ -53,15 +61,26 @@ export function talkLabel(p: TalkPartner, lang: string): string {
 }
 
 export async function readTalk(p: TalkPartner): Promise<TalkThread> {
-  const res = await apiPost<{ success: boolean; data?: Partial<TalkThread>; error?: string }>(
+  const res = await apiPost<{
+    success: boolean;
+    data?: Partial<TalkThread> & { pendingMedia?: { slot?: string; url?: string; contentType?: string }[] };
+    error?: string;
+  }>(
     '/api/module/run',
     { module: p.module, data: { action: p.read } },
     { category: 'talk' },
   );
   if (!res.success) throw new Error(res.error || 'read failed');
+  const places: Record<string, TalkFile> = {};
+  for (const p of Array.isArray(res.data?.pendingMedia) ? res.data!.pendingMedia! : []) {
+    if (p && typeof p.slot === 'string' && typeof p.url === 'string' && p.url) {
+      places[p.slot] = { url: p.url, ...(p.contentType ? { contentType: p.contentType } : {}) };
+    }
+  }
   return {
     messages: Array.isArray(res.data?.messages) ? res.data!.messages as TalkMessage[] : [],
     waiting: !!res.data?.waiting,
+    places,
   };
 }
 
@@ -129,8 +148,15 @@ export function talkToMessages(
     }
     const made = (m.attachments ?? []).filter(a => a.status === 'done' && a.url).map(a => ({ url: a.url! }));
     const failed = (m.attachments ?? []).filter(a => a.status === 'failed');
-    making = (m.attachments ?? []).find(a => a.status === 'making')?.kind ?? making;
-    const produced = [...files, ...made];
+    // Being made: its held place draws as the file's card (making state); without a place the
+    // thinking row says what is being made.
+    const placed: TalkFile[] = [];
+    for (const a of (m.attachments ?? []).filter(x => x.status === 'making')) {
+      const place = a.slot ? thread.places?.[a.slot] : undefined;
+      if (place) placed.push(place);
+      else making = a.kind;
+    }
+    const produced = [...files, ...made, ...placed];
     out.push({
       id: m.id,
       role: 'system',
@@ -141,7 +167,7 @@ export function talkToMessages(
         : {}),
     });
   }
-  if (thread.waiting) {
+  if (answerDue || making) {
     const statusText = making && !answerDue ? words.making(making) : words.waiting;
     out.push({ id: 'talk:waiting', role: 'system', content: '', isThinking: true, statusText });
   }

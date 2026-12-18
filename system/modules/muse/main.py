@@ -424,7 +424,7 @@ def act_attach(inp):
 
 def attachment(r):
     """A request Muse attached to a reply, as the conversation shows it."""
-    a = {"kind": r["type"]}
+    a = {"kind": r["type"], "slot": r["id"]}
     if r["status"] == "done" and r.get("media", {}).get("url"):
         a["status"] = "done"
         a["url"] = r["media"]["url"]
@@ -443,6 +443,7 @@ def act_thread(_inp):
     rows = {r["id"]: r for r in load()}
     shown = []
     making = False
+    being_made = []
     for m in msgs:
         v = message_view(m, "me", "them")
         if m["who"] == "owner":
@@ -453,9 +454,15 @@ def act_thread(_inp):
         if atts:
             v["attachments"] = atts
             making = making or any(a["status"] == "making" for a in atts)
+            being_made += [rows[a["slot"]] for a in atts if a["status"] == "making"]
         shown.append(v)
     # Waiting = something is still to come: an answer, or a file Muse is making.
-    out(True, {"messages": shown, "waiting": any(owner_open(m) for m in msgs) or making})
+    data = {"messages": shown, "waiting": any(owner_open(m) for m in msgs) or making}
+    # A file being made already has its place, held when it was requested; holding it again answers
+    # with that place (data.pendingMedia), so the screen shows the file's own card while it is made.
+    if being_made:
+        data["_mediaPending"] = [held(r) for r in being_made]
+    out(True, data)
 
 
 INBOX_NEXT = ("Answer each with answer {to: [its id], text (markdown), files?: [{slot, name}], requests?: [ids]}. "
