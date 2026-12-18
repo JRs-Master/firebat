@@ -85,7 +85,7 @@ interface SidebarProps {
   /** Hub page mode 이면 share-helper 의 createShareLink 분기 인자. */
   hubShareContext?: { slug: string; apiToken: string; sessionId: string };
   /** Modules declaring `talk` — pinned above the conversations, one thread each. */
-  talkPartners?: { module: string; name: string; unread: boolean }[];
+  talkPartners?: { module: string; name: string; unread: boolean; icon?: string; lastAt?: number }[];
   activeTalk?: string | null;
   onSelectTalk?: (module: string) => void;
 }
@@ -1356,8 +1356,16 @@ export function Sidebar({
                     active ? 'bg-blue-50 border-blue-100' : 'border-transparent hover:bg-slate-100'
                   }`}
                 >
-                  <Sparkles size={12} className={`shrink-0 ${active ? 'text-blue-500' : 'text-slate-400'}`} />
-                  <p className={`flex-1 min-w-0 text-[12px] font-semibold truncate ${active ? 'text-blue-700' : 'text-slate-700'}`}>{p.name}</p>
+                  {/* The icon art fills about two thirds of its box, so it is drawn at 16px to weigh
+                      what the 12px speech bubble weighs; the negative margin keeps it in the bubble's
+                      12px of row width, so the name lines up with the conversation titles below. */}
+                  {p.icon
+                    ? <img src={p.icon} alt="" className="mt-0.5 shrink-0 w-4 h-4 -mx-0.5" />
+                    : <Sparkles size={12} className={`mt-0.5 shrink-0 ${active ? 'text-blue-500' : 'text-slate-400'}`} />}
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-[12px] font-semibold truncate ${active ? 'text-blue-700' : 'text-slate-700'}`}>{p.name}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">{p.lastAt ? formatDate(p.lastAt) : '\u00a0'}</p>
+                  </div>
                   <span className={`shrink-0 w-2 h-2 rounded-full ${p.unread && !active ? 'bg-blue-600' : 'bg-transparent'}`} />
                 </div>
               );

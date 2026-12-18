@@ -350,11 +350,16 @@ takes requests from a queue and sends files back. None of them hands out the adm
 
 When your module fronts someone who answers on their own time (the helper above, woken by its
 watcher), the owner can talk with them directly: the chat screen pins a row for your module above
-the conversations, and that row opens a thread with no Firebat model in between.
+the conversations, and that row shows the thread in the chat window itself, with no Firebat model
+in between — the composer sends to your module.
 
 ```jsonc
-"talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" } }
+"talk": { "send": "say", "read": "thread", "attach": "attach", "label": { "ko": "뮤즈", "en": "Muse" }, "icon": "icon.svg" }
 ```
+
+- `icon` (optional) is a file in your module folder — a bare name, `.svg`, `.png` or `.webp`, at
+  most 64 KB. It is the row's icon and the avatar beside your partner's answers; without it the
+  screen uses its default icons.
 
 - `send` gets `{text, files?: [{url, name, contentType}]}` — the owner's message; files are already
   in the media store.
@@ -363,10 +368,10 @@ the conversations, and that row opens a thread with no Firebat model in between.
   time order (unread compares them). `status`/`error` are on the owner's messages
   (`waiting`/`processing`/`done`/`failed`). `waiting: true` = something is still to come, and the
   screen reads every few seconds until it arrives. The partner's `text` is markdown; raw HTML in it
-  is not rendered.
+  is not rendered. The newest `at` is the time on the row.
 - `attach` (optional, needs `upload`) gets `{count}` and returns `_uploadSlots` — the screen posts
-  each file to its address, then sends the addresses with the message. The picker offers your
-  `upload.types`; `upload.maxBytes` is the size limit it shows.
+  the picture attached in the composer to its address, then sends the address with the message.
+  Your `upload.types` and `upload.maxBytes` are checked before anything is posted.
 - Mark `send` and `attach` rows `"uiOnly": true`: they speak for the owner. `read` can stay open,
   so the Firebat model can read what was said when the owner asks about it.
 

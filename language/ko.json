@@ -1017,16 +1017,12 @@
     "files_default": "이 종류의 대표 파일로 씁니다"
   },
   "talk": {
-    "placeholder": "메시지 입력",
-    "send": "보내기",
     "waiting": "답을 기다리는 중",
     "making_image": "그림을 만들고 있습니다",
     "making_video": "영상을 만들고 있습니다",
     "failed": "만들지 못했습니다",
     "load_failed": "대화를 불러오지 못했습니다",
     "send_failed": "보내지 못했습니다",
-    "attach": "파일 첨부",
-    "remove": "빼기",
     "not_answered": "답하지 못했습니다",
     "upload_failed": "올리지 못했습니다",
     "too_large": "{mb}MB까지 보낼 수 있습니다",

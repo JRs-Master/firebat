@@ -1017,16 +1017,12 @@
     "files_default": "Use as the default for this kind"
   },
   "talk": {
-    "placeholder": "Type a message",
-    "send": "Send",
     "waiting": "Waiting for a reply",
     "making_image": "Making the image",
     "making_video": "Making the video",
     "failed": "Could not be made",
     "load_failed": "Could not load the conversation",
     "send_failed": "Could not send",
-    "attach": "Attach files",
-    "remove": "Remove",
     "not_answered": "Not answered",
     "upload_failed": "Upload failed",
     "too_large": "Up to {mb}MB",

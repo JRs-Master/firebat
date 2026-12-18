@@ -28,11 +28,11 @@ import { useChat } from './hooks/useChat';
 import { readSetting, writeSetting, setSettingsKeyPrefix } from './hooks/settings-manager';
 import { useTranslations, useLang } from '../../lib/i18n';
 import { usePolling } from '../../lib/hooks/use-polling';
-import { TalkView, talkLabel, readTalk, latestTheirs, talkSeen, type TalkPartner } from './components/TalkView';
+import { talkLabel, readTalk, latestTheirs, newestAt, talkSeen, markTalkSeen, talkToMessages, dataUrlToBlob, sendToPartner, type TalkPartner, type TalkThread } from './components/talk';
 import { THINKING_STATUS, isSuggestionClickUserMessage, isSectionStartBlock, escapeHtmlTagMentions } from './hooks/chat-manager';
 import { createShareLink, copyToClipboard } from './hooks/share-helper';
 import { copyText } from '../../lib/clipboard';
-import { Message, PendingAction, StepStatus } from './types';
+import { Message, PendingAction, StepStatus, INIT_MESSAGE } from './types';
 import { useViewportMaxHeight } from '../../lib/use-viewport-size';
 import { MediaLink, ProducedFileStrip, ProducedNames, fileAddressKey, producedFilesOf, messageBodyMarkdown, blockFileAddresses } from '../../lib/file-card';
 import { logger } from '../../lib/util/logger';
@@ -117,7 +117,22 @@ function renderMarkdownInner(text: string) {
 // `firebat-render` fence(= 모델이 텍스트 채널로 보낸 render 블록)는 ComponentRenderer 로 직접 렌더해
 // 마크다운 변환 파이프라인을 우회한다(JSON 안 깨짐). 나머지 텍스트만 renderMarkdownInner 가 처리.
 // fence 없으면 segments 길이 1 → 기존과 100% 동일(additive). 텍스트 채널 = 도구 인자 한국어 깨짐 회피.
-function renderMarkdown(text: string) {
+// Text written outside Firebat (a talk partner's answer) is markdown, never HTML and never render
+// blocks. A zero-width space after every `<` that could open a tag, comment or declaration means
+// neither markdown nor the HTML parser behind rehypeRaw can read one there — everywhere, code
+// included, so no guess about where code starts can let a tag through; the same space splits the
+// render fence's name, so such a block stays a code block. A URL autolink (<https://…>) is left
+// alone: markdown reads that shape as a link, never as a tag. The space shows nothing, and copy
+// uses the message text. What the pipeline adds afterwards (<strong> for **, <mark> for ==) is ours. The
+// share page draws with the same pipeline, so a shared turn carries the text in this form too.
+function outsideText(text: string): string {
+  return text
+    .replace(/<(?=[A-Za-z/!?])(?![A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>)/g, '<\u200B')
+    .replace(/firebat-render/g, 'firebat\u200B-render');
+}
+
+function renderMarkdown(text: string, outside?: boolean) {
+  if (outside) return renderMarkdownInner(outsideText(text));
   const segments = splitFirebatRender(text);
   if (segments.length === 1 && 'md' in segments[0]) return renderMarkdownInner(segments[0].md);
   // fence(render 블록) ↔ 텍스트 간격 일관화 — 세그먼트를 gap-6 로 균일 배치(ComponentRenderer 내부
@@ -1267,9 +1282,13 @@ function MessageBubble(props: Parameters<typeof MessageBubbleInner>[0]) {
   );
 }
 
-function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onApprovePending, onRejectPending, onApprovePendingAction, shareContext, hubContext, buildCard, building, buildStatus, liveStep }: {
+function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onApprovePending, onRejectPending, onApprovePendingAction, shareContext, hubContext, buildCard, building, buildStatus, liveStep, avatar, outside }: {
   msg: Message;
   loading: boolean;
+  /** Who answers, when it is not Firebat — drawn in the avatar tile in place of the ghost. */
+  avatar?: React.ReactNode;
+  /** The text was written outside Firebat (a talk partner) — markdown only, never HTML. */
+  outside?: boolean;
   onSuggestion?: (text: string, meta?: { planExecuteId?: string; planReviseId?: string }) => void;
   onLockSuggestion?: (msgId: string, picked: string) => void;
   onApprovePending?: (msgId: string, planId: string) => void;
@@ -1299,15 +1318,22 @@ function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onAp
   }
 
   if (msg.role === 'user') {
+    // Files the owner sent along (a talk thread keeps them) — the same strip an answer's files get.
+    const sent = producedFilesOf(msg);
     return (
       <div className="flex w-full gap-4 items-start justify-end">
         <div className="flex flex-col gap-2 max-w-[75%] items-end">
           {msg.image && (
             <img src={msg.image} alt="첨부 이미지" className="max-w-[240px] max-h-[180px] rounded-2xl border border-slate-600 shadow-md object-cover" />
           )}
-          <div className="bg-slate-800 text-white px-4 py-3 sm:px-6 sm:py-4 rounded-3xl rounded-tr-sm shadow-md text-[15px] sm:text-[16px] font-normal sm:font-medium leading-relaxed break-words border border-slate-700 w-fit">
-            {msg.content}
-          </div>
+          {sent.length > 0 && (
+            <ProducedFileStrip files={sent} renderImage={(href, name) => <MdImg src={href} alt={name} />} />
+          )}
+          {(msg.content || !(msg.image || sent.length)) && (
+            <div className="bg-slate-800 text-white px-4 py-3 sm:px-6 sm:py-4 rounded-3xl rounded-tr-sm shadow-md text-[15px] sm:text-[16px] font-normal sm:font-medium leading-relaxed break-words border border-slate-700 w-fit">
+              {msg.content}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -1317,7 +1343,7 @@ function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onAp
   return (
     <div className="flex w-full gap-2 sm:gap-4 items-start" {...(isActive ? { 'data-msg-active': '' } : {})}>
       <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-50 to-blue-100 border border-blue-200 items-center justify-center shadow-sm shrink-0">
-        <Ghost size={22} className="text-blue-600" />
+        {avatar ?? <Ghost size={22} className="text-blue-600" />}
       </div>
       {/* 첫 줄이 유령 아이콘 중앙(높이 44px의 ~50%)에 맞도록 pt-3 */}
       <div className="flex flex-col gap-1 flex-1 min-w-0 sm:pt-3">
@@ -1384,7 +1410,7 @@ function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onAp
                 <>
                   {msg.content && !buildCard && (
                     <div className="text-slate-800 text-[15px] sm:text-[16px] font-normal sm:font-medium leading-relaxed space-y-1">
-                      {renderMarkdown(msg.content)}
+                      {renderMarkdown(msg.content, outside)}
                     </div>
                   )}
                   {/* 인라인 HTML 렌더링 (차트/그래프 등) — 답변 바로 아래 (blocks 없을 때 fallback) */}
@@ -2353,38 +2379,136 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
   } = useChat(aiModel, refreshSidebar, hubChatContext);
 
   // ── Talk partners (modules declaring `talk`) — a thread pinned above the conversations ──
-  // Selecting one lays its thread over the chat; selecting a conversation lifts it again. The
-  // chat underneath stays mounted, so nothing in it is lost by looking away.
+  // Selecting one shows its thread in this chat window, drawn by the same bubbles, and the composer
+  // sends to the partner instead of the model. Selecting a conversation goes back to it; the chat
+  // state is never touched by a thread, so nothing in it is lost by looking away.
   const { lang } = useLang();
   const [talkPartners, setTalkPartners] = useState<TalkPartner[]>([]);
   const [talkWith, setTalkWith] = useState<string | null>(null);
   const [talkUnread, setTalkUnread] = useState<Record<string, boolean>>({});
+  const [talkLastAt, setTalkLastAt] = useState<Record<string, number>>({});
+  const [talkThread, setTalkThread] = useState<TalkThread | null>(null);
+  const [talkLoadFailed, setTalkLoadFailed] = useState(false);
+  const [talkSending, setTalkSending] = useState(false);
+  const [talkSendError, setTalkSendError] = useState('');
+  const talkWithRef = useRef<string | null>(null);
+  talkWithRef.current = talkWith;
   useEffect(() => {
     if (hubContext) return;
     apiGet<{ success: boolean; partners?: TalkPartner[] }>('/api/settings/modules/talk-partners', { category: 'talk' })
       .then(r => { if (r.success && Array.isArray(r.partners)) setTalkPartners(r.partners); })
       .catch(() => { /* no partners is the right reading of a failed lookup */ });
   }, [hubContext]);
+  // The rows' unread dot and time, for the threads that are not open — the open one keeps itself.
   usePolling({
     interval: 60000,
     enabled: talkPartners.length > 0,
     onTick: async () => {
       const seen = talkSeen();
-      const next: Record<string, boolean> = {};
+      const unread: Record<string, boolean> = {};
+      const lastAt: Record<string, number> = {};
       await Promise.all(talkPartners.map(async p => {
-        if (p.module === talkWith) { next[p.module] = false; return; }
+        if (p.module === talkWithRef.current) return;
         try {
-          const latest = latestTheirs((await readTalk(p)).messages);
-          next[p.module] = !!latest && latest > (seen[p.module] ?? '');
-        } catch { next[p.module] = false; }
+          const { messages } = await readTalk(p);
+          const latest = latestTheirs(messages);
+          unread[p.module] = !!latest && latest > (seen[p.module] ?? '');
+          lastAt[p.module] = newestAt(messages);
+        } catch { unread[p.module] = false; }
       }));
-      setTalkUnread(next);
+      setTalkUnread(prev => ({ ...prev, ...unread }));
+      setTalkLastAt(prev => ({ ...prev, ...lastAt }));
     },
   });
-  const markTalkSeen = useCallback((module: string) => {
-    setTalkUnread(prev => (prev[module] ? { ...prev, [module]: false } : prev));
-  }, []);
   const activeTalkPartner = talkPartners.find(p => p.module === talkWith) ?? null;
+  const loadTalk = useCallback(async () => {
+    const p = talkPartners.find(x => x.module === talkWithRef.current);
+    if (!p) return;
+    try {
+      const th = await readTalk(p);
+      if (talkWithRef.current !== p.module) return;
+      setTalkThread(th);
+      setTalkLoadFailed(false);
+      markTalkSeen(p.module, latestTheirs(th.messages));
+      setTalkUnread(prev => (prev[p.module] ? { ...prev, [p.module]: false } : prev));
+      const at = newestAt(th.messages);
+      if (at) setTalkLastAt(prev => (prev[p.module] === at ? prev : { ...prev, [p.module]: at }));
+    } catch (e) {
+      logger.debug('talk', 'read failed', { error: e });
+      if (talkWithRef.current === p.module) setTalkLoadFailed(true);
+    }
+  }, [talkPartners]);
+  useEffect(() => {
+    setTalkThread(null);
+    setTalkLoadFailed(false);
+    setTalkSendError('');
+    if (talkWith) void loadTalk();
+  }, [talkWith, loadTalk]);
+  // Often while something is still to come (an answer, a file being made), seldom otherwise.
+  usePolling({
+    interval: talkThread?.waiting ? 4000 : 20000,
+    enabled: !!talkWith,
+    fireImmediately: false,
+    onTick: loadTalk,
+  });
+  // The open thread as chat messages. Empty, it opens on the hero as a new chat does.
+  const talkMessages = useMemo<Message[] | null>(() => {
+    if (!activeTalkPartner) return null;
+    const out = talkThread
+      ? talkToMessages(talkThread, {
+          notAnswered: t('talk.not_answered'),
+          failed: t('talk.failed'),
+          waiting: t('talk.waiting'),
+          making: (kind: string) => (kind === 'video' ? t('talk.making_video') : t('talk.making_image')),
+        })
+      : [];
+    if (talkLoadFailed) out.push({ id: 'talk:load-failed', role: 'system', content: '', error: t('talk.load_failed') });
+    if (talkSendError) out.push({ id: 'talk:send-failed', role: 'system', content: '', error: talkSendError });
+    return out.length ? out : [INIT_MESSAGE];
+  }, [activeTalkPartner, talkThread, talkLoadFailed, talkSendError, t]);
+  const listMessages = talkMessages ?? messages;
+  // Opening a thread, a new line in it, and going back to the chat all land at the newest line.
+  const talkLastIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const last = talkMessages ? (talkMessages[talkMessages.length - 1]?.id ?? '') : null;
+    if (last === talkLastIdRef.current) return;
+    talkLastIdRef.current = last;
+    requestAnimationFrame(() => {
+      const el = chatContainerRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  }, [talkMessages, chatContainerRef]);
+  const talkAvatar = activeTalkPartner?.icon
+    ? <img src={activeTalkPartner.icon} alt="" className="w-[22px] h-[22px]" />
+    : undefined;
+  // The composer's send while a thread is open: the line and the attached picture go to the
+  // partner (the picture through the partner's own upload addresses), then the thread is read.
+  const talkSend = useCallback(async () => {
+    const p = activeTalkPartner;
+    const text = input.trim();
+    if (!p || talkSending || !text) return;
+    const picture = attachedImage ? dataUrlToBlob(attachedImage) : null;
+    setTalkSending(true);
+    setTalkSendError('');
+    try {
+      await sendToPartner(p, text, picture ? [picture] : [], {
+        unsupported: t('talk.unsupported'),
+        tooLarge: (mb: number) => t('talk.too_large', { mb }),
+        uploadFailed: t('talk.upload_failed'),
+        sendFailed: t('talk.send_failed'),
+      });
+      setInput('');
+      setAttachedImage(null);
+      setAttachedSaveState('idle');
+      setAttachedSaveError('');
+      await loadTalk();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : '';
+      setTalkSendError(why && why !== t('talk.send_failed') ? `${t('talk.send_failed')}: ${why}` : t('talk.send_failed'));
+    } finally {
+      setTalkSending(false);
+    }
+  }, [activeTalkPartner, talkSending, input, attachedImage, t, setInput, setAttachedImage, loadTalk]);
 
   const imageInputRef = useRef<HTMLInputElement>(null);
   // ── 녹음 버튼 — 미디어 반입 통로의 채팅 표면 ──────────────────────────────────
@@ -2622,8 +2746,11 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
     // PC: Enter=전송, Shift+Enter=줄바꿈 (표준 chat 패턴)
     const isCoarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
     if (isCoarse) return;
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (activeTalkPartner) void talkSend(); else handleSubmit(); }
   };
+  // With a thread open the composer belongs to it: the chat's own turn (still running or not)
+  // neither blocks it nor is stopped by it.
+  const composerBusy = activeTalkPartner ? talkSending : loading;
 
   return (
     <div className="flex w-full h-full bg-slate-50 overflow-hidden font-sans tracking-tight">
@@ -2634,7 +2761,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
         activeMessages={messages}
         onSelectConv={(id: string) => { setTalkWith(null); handleSelectConv(id); }}
         onNewConv={() => { setTalkWith(null); handleNewConv(); }}
-        talkPartners={talkPartners.map(p => ({ module: p.module, name: talkLabel(p, lang), unread: !!talkUnread[p.module] }))}
+        talkPartners={talkPartners.map(p => ({ module: p.module, name: talkLabel(p, lang), unread: !!talkUnread[p.module], icon: p.icon, lastAt: talkLastAt[p.module] }))}
         activeTalk={activeTalkPartner?.module ?? null}
         onSelectTalk={(module: string) => setTalkWith(module)}
         onDeleteConv={handleDeleteConv}
@@ -2665,6 +2792,8 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
         <div ref={chatContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 md:px-12 pt-4 md:pt-16 scrolltext">
           <div className="w-full md:w-[70%] max-w-6xl mx-auto space-y-10">
             {(() => {
+              // An open talk thread is drawn by the same list — its messages stand in for the chat's.
+              const messages = listMessages;
               // Project Builder — 빌드 카드 통합: 같은 세션(buildSession.id)은 백엔드 멀티턴이어도 프론트엔 카드
               // 1개만. 세션별 첫 등장 메시지(anchor)에 최신 state 를 몰아줘 "한 자리에서 진행"처럼 보이게.
               const buildCardByMsg = new Map<string, BuildCardData>();
@@ -2756,7 +2885,9 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                   const prev = messages[i];
                   // 버튼 클릭 흔적은 실제 user prev 로 간주 X — 계속 walk back
                   if (prev && prev.role === 'user' && !isSuggestionClickUserMessage(prev)) {
-                    shareContext = { conversationId: activeConvId || 'unsaved', turnMessages: [prev, msg] };
+                    shareContext = activeTalkPartner
+                      ? { conversationId: `talk:${activeTalkPartner.module}`, turnMessages: [prev, { ...msg, content: outsideText(msg.content ?? '') }] }
+                      : { conversationId: activeConvId || 'unsaved', turnMessages: [prev, msg] };
                     break;
                   }
                 }
@@ -2777,6 +2908,8 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                   building={msg.id === buildingAnchor}
                   buildStatus={msg.id === buildingAnchor ? buildStatus : undefined}
                   liveStep={msg.id === buildingAnchor ? liveStep : undefined}
+                  avatar={talkAvatar}
+                  outside={!!activeTalkPartner}
                 />
               );
               });
@@ -2853,15 +2986,17 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
-                  disabled={loading}
+                  disabled={composerBusy}
                   autoComplete="off"
                   aria-label={t('admin_chat.placeholder_default')}
                   style={{ touchAction: 'pan-y', overscrollBehavior: 'contain', WebkitUserSelect: 'text', WebkitOverflowScrolling: 'touch' }}
                   className="w-full min-h-[56px] sm:min-h-[90px] max-h-[250px] px-4 sm:px-5 pt-3 sm:pt-4 pb-1 bg-transparent outline-none resize-none text-[16px] leading-relaxed text-slate-800 disabled:opacity-50 select-text overflow-y-auto"
                   placeholder={
-                    loading
-                      ? t('admin_chat.placeholder_loading')
-                      : (inputMode === 'image' ? t('admin_chat.placeholder_image_mode') : t('admin_chat.placeholder_default'))
+                    activeTalkPartner
+                      ? t('admin_chat.placeholder_default')
+                      : loading
+                        ? t('admin_chat.placeholder_loading')
+                        : (inputMode === 'image' ? t('admin_chat.placeholder_image_mode') : t('admin_chat.placeholder_default'))
                   }
                 />
                 <input
@@ -2880,7 +3015,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                     <div className="relative">
                       <button
                         onClick={() => setShowPlusMenu(v => !v)}
-                        disabled={loading}
+                        disabled={composerBusy}
                         aria-label={t('common.more')}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
                       >
@@ -2914,8 +3049,9 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                         {t('chat_input.record_stop')}
                       </button>
                     )}
-                    {/* 플랜모드 3단계 토글 — OFF / AUTO / ALWAYS 순환. 이미지 모드일 땐 의미 없음 (비활성) */}
-                    {(() => {
+                    {/* 플랜모드 3단계 토글 — OFF / AUTO / ALWAYS 순환. 이미지 모드일 땐 의미 없음 (비활성).
+                        Plan mode and image mode steer the model; a talk partner has neither. */}
+                    {!activeTalkPartner && (() => {
                       const planTooltip = inputMode === 'image'
                         ? t('chat_input.plan_image_mode_disabled')
                         : planMode === 'always'
@@ -2947,6 +3083,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                       );
                     })()}
                     {/* 이미지 모드 토글 — LLM 우회 직접 image_gen */}
+                    {!activeTalkPartner && (
                     <Tooltip label={inputMode === 'image' ? t('chat_input.image_mode_on') : t('chat_input.image_mode_toggle')}>
                     <button
                       onClick={() => setInputMode(inputMode === 'image' ? 'text' : 'image')}
@@ -2961,6 +3098,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                       <span>{t('chat_input.image_label')}</span>
                     </button>
                     </Tooltip>
+                    )}
                     {/* StatusManager 활성 작업 인디케이터 — 활성·종료 작업 0이면 자동 숨김 */}
                     <ActiveJobsIndicator />
                     {/* 승인 대기 — 채팅 밖(에디터 MCP·CLI)에서 만들어진 카드는 붙을 말풍선이
@@ -2975,14 +3113,19 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                       stop. While recording it goes red and stops the take. Admin and hub share
                       this logic verbatim — the upload door is owner-injected upstream. */}
                   <Tooltip label={
-                    loading ? t('chat_input.stop_generation')
+                    loading && !activeTalkPartner ? t('chat_input.stop_generation')
                     : recording ? t('chat_input.record_stop')
                     : input.trim() ? t('chat_input.send')
                     : t('chat_input.record_audio')
                   }>
                   <button
                     onClick={() =>
-                      loading ? handleStop()
+                      activeTalkPartner
+                        ? (talkSending ? undefined
+                          : recording ? stopRecording()
+                          : input.trim() ? void talkSend()
+                          : void startRecording())
+                      : loading ? handleStop()
                       : recording ? stopRecording()
                       : input.trim() ? handleSubmit()
                       : void startRecording()
@@ -2992,7 +3135,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
                       : 'bg-slate-800 hover:bg-slate-900 border border-slate-700 text-white'}
                       h-8 w-8 sm:h-10 sm:w-10 rounded-lg sm:rounded-xl transition-all flex items-center justify-center shadow-md active:scale-[0.98]`}
                   >
-                    {loading
+                    {loading && !activeTalkPartner
                       ? <><Square size={12} fill="currentColor" className="sm:hidden" /><Square size={16} fill="currentColor" className="hidden sm:block" /></>
                       : recording
                         ? <><Square size={12} fill="currentColor" className="sm:hidden animate-pulse" /><Square size={16} fill="currentColor" className="hidden sm:block animate-pulse" /></>
@@ -3026,8 +3169,6 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
             )}
           </div>
         </div>
-
-        {activeTalkPartner && <TalkView partner={activeTalkPartner} onSeen={markTalkSeen} />}
 
         {/* Hub page mode = 익명 방문자라 admin 전용 모달 (FileEditor / SettingsModal /
             SystemModuleSettings) 자동 mount 차단 — 사이드바 진입 경로 자체도 차단되어 있어
