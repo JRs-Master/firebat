@@ -1376,7 +1376,11 @@ export function Sidebar({
                     <p className={`text-[12px] font-semibold truncate ${active ? 'text-blue-700' : 'text-slate-700'}`}>{p.name}</p>
                     <p className="text-[10px] text-slate-400 mt-0.5">{p.lastAt ? formatDate(p.lastAt) : '\u00a0'}</p>
                   </div>
-                  <span className={`shrink-0 w-2 h-2 rounded-full ${p.unread && !active ? 'bg-blue-600' : 'bg-transparent'}`} />
+                  {p.unread && !active && (
+                    <span className="shrink-0 px-[7px] py-[3px] rounded-full bg-slate-100 group-hover:bg-slate-200 text-slate-600 text-[10px] font-bold leading-none whitespace-nowrap">
+                      {t('talk.new_reply')}
+                    </span>
+                  )}
                   {/* A partner's row cannot be deleted — it is the module — but its thread can be
                       emptied, from the same place a conversation's delete sits. */}
                   {p.canClear && onClearTalk && (

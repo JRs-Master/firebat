@@ -1031,6 +1031,7 @@
     "clear": "대화 비우기",
     "clear_confirm": "{name} 대화를 비웁니다. 되돌릴 수 없습니다.",
     "clear_ok": "비우기",
-    "clear_failed": "비우지 못했습니다"
+    "clear_failed": "비우지 못했습니다",
+    "new_reply": "새 답변"
   }
 }

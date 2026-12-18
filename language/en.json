@@ -1031,6 +1031,7 @@
     "clear": "Clear conversation",
     "clear_confirm": "This clears the conversation with {name}. It cannot be undone.",
     "clear_ok": "Clear",
-    "clear_failed": "Could not clear"
+    "clear_failed": "Could not clear",
+    "new_reply": "New reply"
   }
 }
