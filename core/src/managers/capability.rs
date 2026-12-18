@@ -87,6 +87,15 @@ impl CapabilityManager {
                 })
             });
         }
+        // A capability with a built-in provider exists without any module: core answers it.
+        for id in self.builtins().await.keys() {
+            map.entry(id.clone()).or_insert_with(|| {
+                labels.get(id).cloned().unwrap_or(CapabilityDef {
+                    label: id.clone(),
+                    description: String::new(),
+                })
+            });
+        }
         // Manually registered capabilities keep working — they have no module to be derived from.
         let dynamic = self.lock_dynamic();
         for (k, v) in dynamic.iter() {
@@ -102,6 +111,24 @@ impl CapabilityManager {
             Ok(raw) => crate::capabilities::capability_labels(&raw),
             Err(_) => BTreeMap::new(),
         }
+    }
+
+    /// `capability id → core tool` from `system/capabilities.json` (`builtin`).
+    async fn builtins(&self) -> BTreeMap<String, String> {
+        match self.storage.read("system/capabilities.json").await {
+            Ok(raw) => crate::capabilities::capability_builtins(&raw),
+            Err(_) => BTreeMap::new(),
+        }
+    }
+
+    /// The order a built-in tool's call is answered in: its capability's providers, the tool
+    /// itself among them. Empty when no capability names this tool — the tool answers alone.
+    pub async fn builtin_route(&self, tool: &str) -> Vec<CapabilityProvider> {
+        let builtins = self.builtins().await;
+        let Some(cap_id) = builtins.iter().find(|(_, t)| t.as_str() == tool).map(|(c, _)| c.clone()) else {
+            return Vec::new();
+        };
+        self.ordered_providers(&cap_id).await
     }
 
     /// 새 capability 수동 등록.
@@ -121,6 +148,14 @@ impl CapabilityManager {
     /// capability 별 provider 목록. 모듈 스캔 — system/modules + user/modules.
     pub async fn get_providers(&self, cap_id: &str) -> Vec<CapabilityProvider> {
         let mut providers = Vec::new();
+        if let Some(tool) = self.builtins().await.get(cap_id) {
+            providers.push(CapabilityProvider {
+                module_name: tool.clone(),
+                provider_type: ProviderType::Api,
+                location: ProviderLocation::Builtin,
+                description: String::new(),
+            });
+        }
         for entry in crate::utils::mod_scan::scan_module_configs(&*self.storage).await {
             let Some(capability) = entry.config.get("capability").and_then(|v| v.as_str()) else {
                 continue;
@@ -207,6 +242,10 @@ impl CapabilityManager {
                     .position(|n| n == &p.module_name)
                     .unwrap_or(usize::MAX)
             };
+            // Unranked, the built-in goes first: a module joining a capability does not take
+            // its calls until the user puts it ahead.
+            let builtin_first =
+                |p: &CapabilityProvider| if p.location == ProviderLocation::Builtin { 0 } else { 1 };
             let api_first = |p: &CapabilityProvider| {
                 if p.provider_type == ProviderType::Api {
                     0
@@ -216,6 +255,7 @@ impl CapabilityManager {
             };
             rank(a)
                 .cmp(&rank(b))
+                .then(builtin_first(a).cmp(&builtin_first(b)))
                 .then(api_first(a).cmp(&api_first(b)))
                 .then(a.module_name.cmp(&b.module_name))
         });
@@ -282,9 +322,10 @@ impl CapabilityManager {
             if !ordered.iter().any(|p| p.module_name == failed_module) {
                 continue;
             }
+            // A built-in is not a module path — the pipeline cannot retry with it.
             return ordered
                 .into_iter()
-                .filter(|p| p.module_name != failed_module)
+                .filter(|p| p.module_name != failed_module && p.location != ProviderLocation::Builtin)
                 .collect();
         }
         Vec::new()

@@ -84,6 +84,9 @@ pub struct ModuleManager {
     /// (set_media_intake, not a builder). None = not wired (tests); the declaration then reports
     /// it went nowhere.
     media_intake: Mutex<Option<Arc<dyn crate::managers::media::IMediaIntakePort>>>,
+    /// The provider order of capabilities a core tool answers for (`builtin_route`). None = not
+    /// wired (tests); the core tool then answers alone.
+    capability: Mutex<Option<Arc<crate::managers::capability::CapabilityManager>>>,
     /// A platform service a module can ask for THROUGH a declaration (`data._prepare`) rather
     /// than a runtime backchannel: today that is TTS. Same post-construction wiring story as
     /// media_intake. None = not wired (tests); a declaration then errs by name.
@@ -233,6 +236,7 @@ impl ModuleManager {
             sysmod_cache: None,
             recall: None,
             media_intake: Mutex::new(None),
+            capability: Mutex::new(None),
             tts: Mutex::new(None),
             embedder: Mutex::new(None),
             action_calls: Mutex::new(HashMap::new()),
@@ -260,6 +264,21 @@ impl ModuleManager {
     /// Post-construction (`&self`) because MediaManager is built after this manager.
     pub fn set_media_intake(&self, intake: Arc<dyn crate::managers::media::IMediaIntakePort>) {
         *self.media_intake.lock().unwrap() = Some(intake);
+    }
+
+    /// Wire the capability order a core tool's call is routed by (`builtin_route`).
+    pub fn set_capability(&self, capability: Arc<crate::managers::capability::CapabilityManager>) {
+        *self.capability.lock().unwrap() = Some(capability);
+    }
+
+    /// Who answers a core tool's call, in the user's order — see `CapabilityManager::builtin_route`.
+    /// Empty = no capability names this tool, or nothing is wired: the tool answers alone.
+    pub async fn builtin_route(&self, tool: &str) -> Vec<crate::capabilities::CapabilityProvider> {
+        let capability = self.capability.lock().unwrap().clone();
+        match capability {
+            Some(c) => c.builtin_route(tool).await,
+            None => Vec::new(),
+        }
     }
 
     /// Wire the TTS engine `data._prepare` declarations are performed with.

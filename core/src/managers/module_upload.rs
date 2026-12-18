@@ -12,6 +12,9 @@
 //!   framework holds a place for it in the media store now (`status: "rendering"`, the final
 //!   address), the upload to that slot fills it, and a reported failure closes it. A chat card
 //!   on that address shows "being made" until then, as it does for image_gen.
+//! - **`capabilityAction`** — the module answers a core tool's call when it comes first in the
+//!   order of the tool's capability (image_gen → `image-generation`). The action gets the call as
+//!   it was made and holds a place (`_mediaPending`); that place is what the tool hands back.
 //!
 //! Each is a declaration in config.json; the framework owns the mechanism only.
 
@@ -254,7 +257,7 @@ impl ModuleManager {
     }
 
     /// `data._mediaPending: [{slot, contentType, waitSec?, name?}]` → a held place per slot,
-    /// reported as `data.pendingMedia: {slot: {url, slug, contentType}}`; with exactly one and no
+    /// reported as `data.pendingMedia: [{slot, url, slug, contentType}]` in the order asked; with exactly one and no
     /// `data.media` of the module's own, it is also `data.media`, which makes it the turn's
     /// produced file. `data._mediaFailed: [{slot, error}]` → that slot's held place is marked
     /// failed. Holding the same slot twice answers with the first place.
@@ -283,7 +286,7 @@ impl ModuleManager {
         let mut errors: Vec<String> = Vec::new();
         let decl = config.and_then(parse_upload_decl);
         let intake = self.media_intake.lock().unwrap().clone();
-        let mut held = serde_json::Map::new();
+        let mut held: Vec<(String, Value)> = Vec::new();
 
         if decl.is_none() {
             errors.push(
@@ -309,6 +312,9 @@ impl ModuleManager {
                 errors.push(format!("slot {slot:?} must be 1-64 characters of A-Z a-z 0-9 _ -"));
                 continue;
             }
+            if held.iter().any(|(s, _)| s == &slot) {
+                continue;
+            }
             let content_type =
                 media_type_of(item.get("contentType").and_then(Value::as_str).unwrap_or(""));
             if content_type.is_empty() {
@@ -330,7 +336,7 @@ impl ModuleManager {
                 .ok()
                 .and_then(|s| serde_json::from_str(&s).ok());
             if let Some(place) = record.as_ref().and_then(|r| r.get("reserved")) {
-                held.insert(slot, place.clone());
+                held.push((slot, place.clone()));
                 continue;
             }
             let wait = item
@@ -359,7 +365,7 @@ impl ModuleManager {
                     if let Err(e) = self.storage.write(&record_path, &rec.to_string()).await {
                         tracing::warn!(module = module_name, slot = %slot, error = %e, "[ModuleManager] held place not recorded");
                     }
-                    held.insert(slot, place);
+                    held.push((slot, place));
                 }
                 Err(e) => errors.push(format!("slot {slot}: the media store could not hold a place: {e}")),
             }
@@ -394,17 +400,47 @@ impl ModuleManager {
 
         let Some(obj) = result.data.as_object_mut() else { return };
         if held.len() == 1 && !obj.contains_key("media") {
-            if let Some(place) = held.values().next() {
-                obj.insert("media".to_string(), place.clone());
-            }
+            obj.insert("media".to_string(), held[0].1.clone());
         }
         if !held.is_empty() {
-            obj.insert("pendingMedia".to_string(), Value::Object(held));
+            let list = held
+                .into_iter()
+                .map(|(slot, mut place)| {
+                    place["slot"] = json!(slot);
+                    place
+                })
+                .collect();
+            obj.insert("pendingMedia".to_string(), Value::Array(list));
         }
         if !errors.is_empty() {
             tracing::warn!(module = module_name, error = %errors.join(" | "), "[ModuleManager] held places");
             obj.insert("pendingMediaError".to_string(), Value::String(errors.join(" | ")));
         }
+    }
+
+    /// Answer a core tool's call as a provider of its capability. The module's declared
+    /// `capabilityAction` gets `{action, call}` — the call as it was made — and must hold a place
+    /// for the file (`_mediaPending`); the places are what the tool hands back. Any other answer
+    /// is a failure, and the caller moves on to the next provider.
+    pub async fn serve_capability(&self, tool: &str, module: &str, call: &Value) -> Result<Value, String> {
+        let action = self
+            .module_config(module)
+            .await
+            .as_ref()
+            .and_then(|c| c.get("capabilityAction"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .ok_or_else(|| format!("{module} declares no capabilityAction"))?;
+        let out = self
+            .run(module, &json!({ "action": action, "call": call }))
+            .await
+            .map_err(|e| format!("{module}: {e}"))?;
+        if !out.success {
+            return Err(format!("{module}: {}", out.error.unwrap_or_else(|| "failed".to_string())));
+        }
+        capability_reply(tool, module, &out.data)
     }
 
     /// Take one file posted to a signed address.
@@ -632,9 +668,63 @@ impl ModuleManager {
     }
 }
 
+/// What a core tool hands back when a module answered for it: the places it holds, in order.
+/// No place = no answer — the file would have nowhere to show up.
+pub(crate) fn capability_reply(tool: &str, module: &str, data: &Value) -> Result<Value, String> {
+    let places: Vec<&Value> = match data.get("pendingMedia").and_then(Value::as_array) {
+        Some(list) if !list.is_empty() => list.iter().collect(),
+        _ => data.get("media").into_iter().collect(),
+    };
+    let urls: Vec<String> = places
+        .iter()
+        .filter_map(|p| p.get("url").and_then(Value::as_str).map(String::from))
+        .collect();
+    if urls.is_empty() {
+        let why = data
+            .get("pendingMediaError")
+            .and_then(Value::as_str)
+            .unwrap_or("it held no place for the file");
+        return Err(format!("{module} answered without a file: {why}"));
+    }
+    Ok(json!({
+        "slug": places[0].get("slug").cloned().unwrap_or(Value::Null),
+        "url": urls[0],
+        "urls": urls,
+        "status": "rendering",
+        "provider": module,
+        "next": format!(
+            "{module} is making it — do NOT call {tool} again for this request. Embed this exact url in an image block now; the UI shows a being-made card and swaps in the file when it arrives, which can take minutes."
+        ),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A module answering for a core tool hands back its held places, in order — and an answer
+    /// with no place is a failure, so the next provider gets the call.
+    #[test]
+    fn a_capability_answer_is_its_held_places() {
+        let data = json!({"ids": ["a", "b"], "pendingMedia": [
+            {"slot": "a", "url": "/user/media/a.png", "slug": "a", "contentType": "image/png"},
+            {"slot": "b", "url": "/user/media/b.png", "slug": "b", "contentType": "image/png"}
+        ]});
+        let v = capability_reply("image_gen", "muse", &data).unwrap();
+        assert_eq!(v["url"], "/user/media/a.png");
+        assert_eq!(v["urls"], json!(["/user/media/a.png", "/user/media/b.png"]));
+        assert_eq!(v["slug"], "a");
+        assert_eq!(v["provider"], "muse");
+        assert_eq!(v["status"], "rendering");
+        assert!(v["next"].as_str().unwrap().contains("image_gen"));
+
+        let one = capability_reply("image_gen", "m", &json!({"media": {"url": "/user/media/c.png", "slug": "c"}}));
+        assert_eq!(one.unwrap()["urls"], json!(["/user/media/c.png"]));
+
+        let none = capability_reply("image_gen", "m", &json!({"id": "x", "pendingMediaError": "no upload"}));
+        assert!(none.unwrap_err().contains("no upload"));
+        assert!(capability_reply("image_gen", "m", &json!({"id": "x"})).is_err());
+    }
 
     #[test]
     fn hmac_matches_rfc4231_case_2() {

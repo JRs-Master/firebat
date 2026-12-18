@@ -468,7 +468,7 @@ system/modules/<name>/
 - 왜 = 바깥 도우미(1호 = 뮤즈 — 요청 큐에서 이미지 · 영상을 만들어 돌려주는 생성기)에게 관리자 API 토큰을 줄 수 없다. API 토큰은 하나뿐이고(`generate_api_token` 이 옛 것을 지운다) 모든 도구를 연다.
 - `mcpAccess` = 그 시크릿 값이 `/api/mcp` 의 열쇠(Bearer). 설정 화면이 발급 · 한 번 보여 줌(복사). 그 열쇠로 보이는 도구 = `run_module_action` · `get_action_schema` 둘, **같은 시크릿 이름을 선언한 모듈만** — 도우미 하나가 모듈 둘을 맡으면 열쇠도 하나. 계단 게이트(스키마 30분)는 그대로. 구현 = `ModuleManager::mcp_key_modules` + `mcp_server::module_key`(verify_token 이 거절한 토큰만 본다).
 - `upload` + 출력 `_uploadSlots: [{slot, ttlSec?}]` = 프레임워크가 슬롯마다 서명한 주소를 `data.uploadUrls` 에 넣는다(`/api/upload/<module>/<slot>?exp=&sig=` · HMAC-SHA256(볼트 기계 발급 `system:upload-signing-key`, `module\nslot\nexp`) · MCP 응답에선 요청이 닿은 호스트로 절대 주소). 받기 = raw body + `Content-Type` + 선택 `X-Content-SHA256` → 403 서명 · 400 해시 · 410 만료 · 413 크기(최대 50MB) · 415 형식 · 미디어 창고 저장 → 선언 `action` 을 `{slot, media}` 로 실행 → 200. 같은 주소 + 같은 해시 = 처음 답(기록 `data/uploads/<module>/<slot>.json` — 재시작에도 남음) · 다른 파일 = 409 · 액션 실패 = 502(파일은 저장됨 · 같은 파일 재전송이 액션만 다시). 구현 = `ModuleManager::accept_upload`(`core/src/managers/module_upload.rs`) + Rust `POST /upload/:module/:slot` + Next `app/api/upload/[module]/[slot]` — **proxy.ts matcher 밖**(proxy 는 본문을 10MB 까지만 버퍼하고 자른다 — Next `proxyClientMaxBodySize`). 이미지는 바이트로 검사(아니면 415).
-- 출력 `_mediaPending: [{slot, contentType, waitSec?, name?}]` = 바깥에서 만드는 파일의 **자리를 미리 잡는다** — 미디어 창고에 `status: "rendering"` · 바이트 없음 · 최종 주소 · `waitUntil`(epoch ms, 기본 30분 · 최대 6시간) 기록(`IMediaPort::reserve`) → `data.pendingMedia: {slot: {url, slug, contentType}}`, 하나뿐이고 모듈의 `data.media` 가 없으면 `data.media` 에도(→ 그 차례의 산출 파일 → 채팅 카드). 같은 슬롯 = 같은 자리. 그 슬롯의 업로드는 새 파일 대신 그 자리를 채운다(`MediaManager::fill_reserved` — save 와 같은 형식 관문 + 이미지 바이트 검사 · slug 유지 · 확장자는 온 것대로). `_mediaFailed: [{slot, error}]` = 그 자리를 `error` 로(이미 채워진 자리는 그대로). 화면 = `lib/media-phase.ts` `useMediaPhase`(이미지 문 셋 + 영상 카드 공용) 가 `<slug>.meta.json` 을 보다가 done 이면 파일로 바꾼다 — 기다림 한도는 기록의 `waitUntil`(없으면 image_gen 기준 8분 · 15분), 확장자가 바뀌었으면 기록의 `ext` 로. 산출 파일 줄(`ProducedFileStrip`)도 영상 · 소리 · 이미지는 재생기 · 그림으로(문서만 다운로드 카드).
+- 출력 `_mediaPending: [{slot, contentType, waitSec?, name?}]` = 바깥에서 만드는 파일의 **자리를 미리 잡는다** — 미디어 창고에 `status: "rendering"` · 바이트 없음 · 최종 주소 · `waitUntil`(epoch ms, 기본 30분 · 최대 6시간) 기록(`IMediaPort::reserve`) → `data.pendingMedia: [{slot, url, slug, contentType}]`(요청 순서), 하나뿐이고 모듈의 `data.media` 가 없으면 `data.media` 에도(→ 그 차례의 산출 파일 → 채팅 카드). 같은 슬롯 = 같은 자리. 그 슬롯의 업로드는 새 파일 대신 그 자리를 채운다(`MediaManager::fill_reserved` — save 와 같은 형식 관문 + 이미지 바이트 검사 · slug 유지 · 확장자는 온 것대로). `_mediaFailed: [{slot, error}]` = 그 자리를 `error` 로(이미 채워진 자리는 그대로). 화면 = `lib/media-phase.ts` `useMediaPhase`(이미지 문 셋 + 영상 카드 공용) 가 `<slug>.meta.json` 을 보다가 done 이면 파일로 바꾼다 — 기다림 한도는 기록의 `waitUntil`(없으면 image_gen 기준 8분 · 15분), 확장자가 바뀌었으면 기록의 `ext` 로. 산출 파일 줄(`ProducedFileStrip`)도 영상 · 소리 · 이미지는 재생기 · 그림으로(문서만 다운로드 카드).
 - `publicStatus` = `GET /api/module-status/<module>` 이 그 액션의 `data` 를 열쇠 없이 돌려준다(비밀을 못 드는 감시자용 · 10초 재사용 — 아무나 두드려도 10초에 프로세스 한 번). 선언 없는 모듈 = 404.
 
 #### 모듈 내장 이미지 — `assets/` 디렉토리 (2026-07-18)
@@ -883,6 +883,12 @@ export const CAPABILITIES = {
 | `api-only` | API provider만 사용 |
 | `local-only` | local provider만 사용 |
 | `manual` | `providers` 배열 순서대로 시도 |
+
+### 제3항의2. 코어 도구가 맡는 capability (`builtin` · `capabilityAction`) — 2026-12-18
+`system/capabilities.json` 의 라벨이 `"builtin": "<코어 도구>"` 를 가지면(지금 `image-generation` → `image_gen`) 그 capability 는 선언한 모듈이 없어도 있고, 그 도구가 제공자 하나(`location: builtin`)로 순서에 들어간다. 같은 capability 와 `capabilityAction` 을 선언한 모듈이 대안이다.
+- 순서 = 저장한 순서 → (없으면) 코어 도구 먼저 → api → 이름. 모듈이 들어와도 사용자가 앞으로 옮기기 전엔 호출을 가져가지 않는다.
+- 호출 = `tool_registry::image_gen_call`(FC · MCP 둘 다 이 함수) → `ModuleManager::builtin_route` 순서대로 — 코어 도구면 그대로, 모듈이면 `serve_capability`: `{action: capabilityAction, call: <도구 인자 그대로>}` 로 `run` → 출력의 잡아 둔 자리(`pendingMedia` · `media`)가 도구의 답(`url` · `urls` · `provider`). 자리가 없거나 실패하면 다음 제공자로.
+- 파이프라인 재시도(`fallback_modules`)는 모듈만 — 코어 도구는 모듈 경로가 없다.
 
 ### 제4항. Core 메서드
 | 메서드 | 역할 |

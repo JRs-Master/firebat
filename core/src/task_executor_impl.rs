@@ -257,6 +257,8 @@ fn provider_to_path(p: &CapabilityProvider) -> String {
     let scope = match p.location {
         ProviderLocation::System => "system",
         ProviderLocation::User => "user",
+        // `fallback_modules` never offers one; a core tool has no module path.
+        ProviderLocation::Builtin => "system",
     };
     format!("{}/modules/{}/index.mjs", scope, p.module_name)
 }

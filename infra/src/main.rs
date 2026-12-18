@@ -697,6 +697,9 @@ async fn main() -> Result<()> {
     module_manager.set_media_intake(Arc::new(
         firebat_core::managers::media::MediaIntake(media_manager.clone()),
     ));
+    // A core tool's call goes to whoever comes first in its capability's order (image_gen →
+    // `image-generation`), which the capability manager keeps.
+    module_manager.set_capability(capability_manager.clone());
     // PromptBuilder + SystemContextGatherer + HistoryResolver + CostManager 설정된 채로:
     // - 시스템 프롬프트 자동 주입
     // - sysmod/MCP 동적 description

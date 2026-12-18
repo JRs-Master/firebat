@@ -107,6 +107,12 @@ impl LocalMediaAdapter {
             "audio/mp4" | "audio/x-m4a" | "audio/aac" => "m4a",
             "audio/flac" | "audio/x-flac" => "flac",
             "audio/midi" | "audio/x-midi" | "audio/mid" => "mid",
+            // Video. A file that arrives with bytes gets its extension from them (the manager's
+            // gate); a place held before the file exists has only this name to go by, and a
+            // held video named .bin read in the chat as a document (2026-12-18, muse).
+            "video/mp4" | "video/x-m4v" => "mp4",
+            "video/webm" => "webm",
+            "video/quicktime" => "mov",
             // Documents — the same intake door again (office decks, sheets, HWPX, PDF).
             // The manager's magic-byte gate has already verified the container by the time
             // save() reaches here; this map only keeps the stored name honest.
@@ -1011,6 +1017,16 @@ mod tests {
         let dir = tempdir().unwrap();
         let a = LocalMediaAdapter::new(dir.path());
         (a, dir)
+    }
+
+    /// A held place has no bytes yet, so its extension is the declared type's name for itself.
+    #[tokio::test]
+    async fn a_held_video_place_is_named_for_video() {
+        let (a, _dir) = adapter();
+        for (ct, ext) in [("video/mp4", "mp4"), ("video/webm", "webm"), ("image/png", "png")] {
+            let held = a.reserve(&MediaSaveOptions::default(), ct, 0).await.unwrap();
+            assert!(held.url.ends_with(&format!(".{ext}")), "{ct} -> {}", held.url);
+        }
     }
 
     #[tokio::test]

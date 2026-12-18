@@ -179,7 +179,7 @@ just a key with an underscore in it and the model reads it like any other — th
 | `_render: {component, props}` | draws that component in the answer — see below |
 | `_prepare: {service, …, into}` | performs the service (e.g. `tts`), fills that input field and re-runs your action once |
 | `_uploadSlots: [{slot, ttlSec?}]` | signs one upload address per slot and leaves `data.uploadUrls: {slot: address}` — needs the `upload` declaration (below). `ttlSec` defaults to 600, at most 3600. A slot is 1-64 of `A-Z a-z 0-9 _ -` |
-| `_mediaPending: [{slot, contentType, waitSec?, name?}]` | holds a place in the media store for a file still being made elsewhere (`status: "rendering"`, the final address) and leaves `data.pendingMedia: {slot: {url, slug, contentType}}` — with exactly one and no `data.media` of yours, also `data.media`, so the chat shows it as "being made" and it turns into the file when the upload to that slot arrives. `waitSec` (default 1800, at most 21600) is how long it is expected. Same slot again = same place. Needs `upload`; `contentType` must be one of its `types` |
+| `_mediaPending: [{slot, contentType, waitSec?, name?}]` | holds a place in the media store for a file still being made elsewhere (`status: "rendering"`, the final address) and leaves `data.pendingMedia: [{slot, url, slug, contentType}]` in the order asked — with exactly one and no `data.media` of yours, also `data.media`, so the chat shows it as "being made" and it turns into the file when the upload to that slot arrives. `waitSec` (default 1800, at most 21600) is how long it is expected. Same slot again = same place. Needs `upload`; `contentType` must be one of its `types` |
 | `_mediaFailed: [{slot, error}]` | marks that slot's held place failed, so whatever shows it stops waiting. A place already filled stays filled |
 
 **Hand back no address the caller cannot open.** AI file access is confined to `user/`, so a
@@ -341,6 +341,24 @@ takes requests from a queue and sends files back. None of them hands out the adm
 - **`publicStatus`** — `GET /api/module-status/<module>` answers with your action's `data`, no key,
   for a watcher that cannot hold one. Put nothing in that `data` you would not print on a sign:
   it is public. One answer is reused for 10 seconds.
+
+## Answering a core tool's call (`capabilityAction`)
+
+Some capabilities are answered by a core tool (`builtin` in `system/capabilities.json` — today
+`image-generation` → `image_gen`). A module that declares the same `capability` and a
+`capabilityAction` stands in that capability's order on the settings screen; when the user puts it
+ahead of the tool, the tool's calls come to that action:
+
+```jsonc
+"capability": "image-generation",
+"providerType": "api",
+"capabilityAction": "imagine"   // gets { "action": "imagine", "call": <the tool's arguments, as made> }
+```
+
+- The action must hold a place per file (`_mediaPending`, so `upload` too); the places are what
+  the tool hands back (`url`, `urls`, `provider`). Declare `call` (an object) in your input.
+- An answer with no place, a failed run, or a module that is switched off hands the call to the
+  next provider in the order. Unranked, the core tool stays first.
 
 ## Reusable 5 rules (user/modules/*)
 

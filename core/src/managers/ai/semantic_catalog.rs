@@ -145,6 +145,21 @@ fn clean_query(user_query: &str, corpus: &str) -> (String, Vec<String>) {
     (kept.join(" "), dropped)
 }
 
+/// Korean particles that attach to a noun without changing what it names: 「뮤즈로」 asks for
+/// 「뮤즈」, 「상관계수를」 for 「상관계수」. A closed set of grammar, not a vocabulary list.
+const PARTICLES: &[&str] = &[
+    "가", "이", "은", "는", "을", "를", "의", "에", "로", "와", "과", "도", "만", "랑", "나", "께",
+    "으로", "에서", "에게", "한테", "까지", "부터", "처럼", "보다", "이랑", "하고", "마다", "이나",
+    "라도", "에도", "로도", "만큼", "께서", "로는", "으로도", "으로는", "에서도", "에서는", "에게서",
+    "에게는", "한테서", "한테는",
+];
+
+/// Whether a query word names a declared tag: the tag itself, or the tag with a particle on it.
+/// Anything else attached is a different word — 「상관계수기」 is not 「상관계수」.
+fn word_names_tag(word: &str, tag: &str) -> bool {
+    word == tag || word.strip_prefix(tag).is_some_and(|rest| PARTICLES.contains(&rest))
+}
+
 /// 질의가 정제로 **망가졌는가** — 드롭이 있었는데 살아남은 토큰이 1개 이하.
 ///
 /// `all_oov`(전부 OOV)만 막던 게 너무 좁았다: "이번 주 로또 당첨번호 정확히 예측" 은 "주" 하나가
@@ -522,13 +537,14 @@ impl SemanticCatalog {
             // the entry's declared tags. The tags ride the embedded text too, but an embedder can read them weakly: a
             // module that declared 「상관계수」 did not reach the top 10 for a query of that very word, while its
             // English description came first in English (2026-11-28 — series-stats, local E5). A declared word,
-            // asked for word for word, counts as the name does.
+            // asked for word for word, counts as the name does — with a particle on it too: 「뮤즈로 영상 만들어줘」
+            // lifted motion (tag 「영상」) over muse (tag 「뮤즈」), because 「뮤즈로」 was not 「뮤즈」 (2026-12-18).
             let key = e.id.rsplit(':').next().unwrap_or(&e.id).to_lowercase();
             let name_lower = e.name.to_lowercase();
             let tagged = || {
                 e.vocab.iter().any(|t| {
                     let t = t.to_lowercase();
-                    t.chars().count() >= 2 && q_lower.split_whitespace().any(|w| w == t)
+                    t.chars().count() >= 2 && q_lower.split_whitespace().any(|w| word_names_tag(w, &t))
                 })
             };
             if key == q_lower || name_lower == q_lower {
@@ -898,6 +914,24 @@ mod tests {
         // A tag only counts as a whole word: 「상관」 is not 「상관계수」.
         let partial = cat.query("상관 계산", 2, None).await.unwrap();
         assert_eq!(partial[0].score, partial[1].score, "no lift for part of a tag");
+        // A particle on the word still names the tag (2026-12-18: 「뮤즈로」 missed 「뮤즈」).
+        let with_particle = cat.query("상관계수를 계산", 2, None).await.unwrap();
+        assert_eq!(with_particle[0].id, "series-stats:correlate", "{with_particle:?}");
+        assert!(with_particle[0].score > with_particle[1].score, "{with_particle:?}");
+        // Something else attached makes another word.
+        let longer = cat.query("상관계수기 계산", 2, None).await.unwrap();
+        assert_eq!(longer[0].score, longer[1].score, "no lift for a longer word");
+    }
+
+    #[test]
+    fn a_particle_on_the_word_still_names_the_tag() {
+        assert!(word_names_tag("뮤즈", "뮤즈"));
+        assert!(word_names_tag("뮤즈로", "뮤즈"));
+        assert!(word_names_tag("뮤즈한테서", "뮤즈"));
+        assert!(word_names_tag("영상을", "영상"));
+        assert!(!word_names_tag("뮤즈", "뮤즈로"));
+        assert!(!word_names_tag("코스피", "코스"));
+        assert!(!word_names_tag("상관", "상관계수"));
     }
 
     #[test]

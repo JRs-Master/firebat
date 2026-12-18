@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use tempfile::TempDir;
 
-use firebat_core::capabilities::CapabilitySettings;
+use firebat_core::capabilities::{CapabilitySettings, ProviderLocation};
 use firebat_core::managers::capability::CapabilityManager;
 use firebat_core::ports::{ILogPort, IStoragePort, IVaultPort};
 use firebat_core::vault_keys::vk_module_settings;
@@ -306,4 +306,57 @@ async fn unknown_capability_auto_registered_on_scan() {
     let providers = mgr.get_providers("my-custom-thing").await;
     assert_eq!(providers.len(), 1);
     assert!(mgr.list().await.contains_key("my-custom-thing"));
+}
+
+/// A capability can name a core tool as its built-in provider (`system/capabilities.json`
+/// `builtin`). It exists with no module, it lists first until the user orders otherwise, and the
+/// pipeline's module retry never offers it — it has no module path.
+#[tokio::test]
+async fn a_builtin_provider_ranks_with_the_modules_and_leads_until_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = LocalStorageAdapter::new(dir.path());
+    storage
+        .write(
+            "system/capabilities.json",
+            r#"{"capabilities":{"image-generation":{"label":"이미지 생성","builtin":"image_gen"}}}"#,
+        )
+        .await
+        .unwrap();
+    let storage_arc: Arc<dyn IStoragePort> = Arc::new(storage);
+    let vault: Arc<dyn IVaultPort> =
+        Arc::new(SqliteVaultAdapter::new(dir.path().join("vault.db")).unwrap());
+    let log: Arc<dyn ILogPort> = Arc::new(ConsoleLogAdapter::new());
+    let mgr = CapabilityManager::new(storage_arc.clone(), vault, log);
+
+    // No module yet: the capability exists, answered by the built-in alone.
+    assert_eq!(mgr.list().await.get("image-generation").unwrap().label, "이미지 생성");
+    let alone = mgr.builtin_route("image_gen").await;
+    assert_eq!(alone.len(), 1);
+    assert_eq!(alone[0].location, ProviderLocation::Builtin);
+    assert!(mgr.builtin_route("tts").await.is_empty(), "no capability names tts");
+
+    // A module joins. Unranked, the built-in still leads — even though "a-gen" sorts first.
+    storage_arc
+        .write(
+            "user/modules/a-gen/config.json",
+            r#"{"name":"a-gen","capability":"image-generation","providerType":"api","capabilityAction":"imagine"}"#,
+        )
+        .await
+        .unwrap();
+    let order: Vec<String> =
+        mgr.builtin_route("image_gen").await.into_iter().map(|p| p.module_name).collect();
+    assert_eq!(order, vec!["image_gen", "a-gen"]);
+
+    // The user puts the module ahead.
+    assert!(mgr.set_settings(
+        "image-generation",
+        &CapabilitySettings { providers: vec!["a-gen".into(), "image_gen".into()] },
+    ));
+    let order: Vec<String> =
+        mgr.builtin_route("image_gen").await.into_iter().map(|p| p.module_name).collect();
+    assert_eq!(order, vec!["a-gen", "image_gen"]);
+    assert_eq!(mgr.resolve("image-generation").await.unwrap().module_name, "a-gen");
+
+    // The pipeline retries with modules only.
+    assert!(mgr.fallback_modules("a-gen").await.is_empty());
 }

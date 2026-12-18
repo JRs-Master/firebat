@@ -33,6 +33,9 @@ pub enum ProviderType {
 pub enum ProviderLocation {
     System,
     User,
+    /// A core tool that answers for the capability itself (`builtin` in
+    /// `system/capabilities.json`) — ranked with the modules, run by core, never a module path.
+    Builtin,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +60,25 @@ pub struct CapabilityProvider {
 /// A missing label is not an error: the id shows as-is, so a module introducing a new capability
 /// is visible the moment it lands, and naming it is a separate, unhurried edit — one that ships by
 /// `git pull` rather than a Rust build.
+/// `capability id → core tool` for every capability whose label names a built-in provider
+/// (`"builtin": "image_gen"`). The tool is the capability's own answer; modules that declare the
+/// same capability and a `capabilityAction` are its alternatives, in the order the user saves.
+pub fn capability_builtins(raw: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return map;
+    };
+    let Some(obj) = doc.get("capabilities").and_then(|v| v.as_object()) else {
+        return map;
+    };
+    for (id, v) in obj {
+        if let Some(tool) = v.get("builtin").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+            map.insert(id.clone(), tool.to_string());
+        }
+    }
+    map
+}
+
 pub fn capability_labels(raw: &str) -> BTreeMap<String, CapabilityDef> {
     let mut map = BTreeMap::new();
     let Ok(doc) = serde_json::from_str::<serde_json::Value>(raw) else {

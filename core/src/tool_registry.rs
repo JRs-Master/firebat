@@ -2247,29 +2247,13 @@ fn register_media_tools(tools: &Arc<ToolManager>, h: &CoreToolHandlers) {
         source: "core".to_string(),
     });
     let media = h.media.clone();
+    let module = h.module.clone();
     tools.register_handler(
         "image_gen",
         make_handler(move |args| {
             let media = media.clone();
-            async move {
-                let input = parse_generate_image_input(&args)?;
-                let reserved = media.start_generate(input).await?;
-                let (slug, url) = reserved.first().cloned().unwrap_or_default();
-                let urls: Vec<String> = reserved.iter().map(|(_, u)| u.clone()).collect();
-                // The `next` line is consumption-point steering: solar-pro4 answered a successful
-                // start by calling image_gen AGAIN with the identical prompt (2026-08-09 logo turn,
-                // two generations billed for one request) — the result itself has to say the job
-                // is done and what the one remaining step is.
-                Ok(serde_json::json!({
-                    "slug": slug,
-                    "url": url,
-                    // One url per picture asked for, in the order they were drawn.
-                    "urls": urls,
-                    "status": "rendering",
-                    "message": "이미지 생성 시작됨 — placeholder URL 반환. 페이지 reload 시 실제 이미지로 자동 swap.",
-                    "next": "Generation has ALREADY started — do NOT call image_gen again for this request (a second call bills a second image). Embed this exact url in an image block now; the UI shows a generating card and swaps in the finished image by itself."
-                }))
-            }
+            let module = module.clone();
+            async move { image_gen_call(&media, &module, &args).await }
         }),
     );
 
@@ -2316,6 +2300,62 @@ fn register_media_tools(tools: &Arc<ToolManager>, h: &CoreToolHandlers) {
 }
 
 /// JSON args → GenerateImageInput. image_gen / regenerate 공통.
+/// image_gen, answered by whoever comes first in the order of its capability.
+///
+/// `system/capabilities.json` names image_gen the built-in provider of `image-generation`; a module
+/// joins by declaring that capability and a `capabilityAction` (see `ModuleManager::serve_capability`).
+/// The user's saved order decides; unranked, the built-in stays first. A provider that fails hands
+/// the call to the next — the built-in without an image model configured, a module that held no
+/// place. FC and MCP both call this, so the two cannot route differently.
+pub async fn image_gen_call(
+    media: &crate::managers::media::MediaManager,
+    module: &crate::managers::module::ModuleManager,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    use crate::capabilities::ProviderLocation;
+    let order = module.builtin_route("image_gen").await;
+    if order.is_empty() {
+        return builtin_image_gen(media, args).await;
+    }
+    let mut errors: Vec<String> = Vec::new();
+    for p in order {
+        let answer = if p.location == ProviderLocation::Builtin {
+            builtin_image_gen(media, args).await
+        } else {
+            module.serve_capability("image_gen", &p.module_name, args).await
+        };
+        match answer {
+            Ok(v) => return Ok(v),
+            Err(e) => errors.push(e),
+        }
+    }
+    Err(errors.join(" | "))
+}
+
+/// The built-in answer: the configured image model, through the media store.
+async fn builtin_image_gen(
+    media: &crate::managers::media::MediaManager,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let input = parse_generate_image_input(args)?;
+    let reserved = media.start_generate(input).await?;
+    let (slug, url) = reserved.first().cloned().unwrap_or_default();
+    let urls: Vec<String> = reserved.iter().map(|(_, u)| u.clone()).collect();
+    // The `next` line is consumption-point steering: solar-pro4 answered a successful
+    // start by calling image_gen AGAIN with the identical prompt (2026-08-09 logo turn,
+    // two generations billed for one request) — the result itself has to say the job
+    // is done and what the one remaining step is.
+    Ok(serde_json::json!({
+        "slug": slug,
+        "url": url,
+        // One url per picture asked for, in the order they were drawn.
+        "urls": urls,
+        "status": "rendering",
+        "message": "이미지 생성 시작됨 — placeholder URL 반환. 페이지 reload 시 실제 이미지로 자동 swap.",
+        "next": "Generation has ALREADY started — do NOT call image_gen again for this request (a second call bills a second image). Embed this exact url in an image block now; the UI shows a generating card and swaps in the finished image by itself."
+    }))
+}
+
 fn parse_generate_image_input(
     args: &serde_json::Value,
 ) -> Result<crate::managers::media::GenerateImageInput, String> {

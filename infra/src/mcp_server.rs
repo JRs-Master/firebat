@@ -2351,23 +2351,18 @@ impl McpToolHandler for SearchLibraryHandler {
 
 pub struct ImageGenHandler {
     pub media: Arc<MediaManager>,
+    pub module: Arc<ModuleManager>,
 }
 #[async_trait::async_trait]
 impl McpToolHandler for ImageGenHandler {
+    /// The same routing as the FC handler (`image_gen_call`) — the capability order decides who
+    /// answers, so the two paths cannot disagree about where a picture is made.
     async fn call(&self, args: Value) -> Result<Value, String> {
-        let input: firebat_core::managers::media::GenerateImageInput =
-            serde_json::from_value(args).map_err(|e| format!("image_gen args: {e}"))?;
-        match self.media.start_generate(input).await {
-            Ok(reserved) => Ok(serde_json::json!({
-                "success": true,
-                "slug": reserved.first().map(|(s, _)| s.clone()).unwrap_or_default(),
-                "url": reserved.first().map(|(_, u)| u.clone()).unwrap_or_default(),
-                "urls": reserved.iter().map(|(_, u)| u.clone()).collect::<Vec<_>>(),
-                "status": "rendering",
-                // Same steering as the FC handler: solar-pro4 re-called image_gen on success
-                // (2026-08-09 logo turn — two generations billed for one request).
-                "next": "Generation has ALREADY started — do NOT call image_gen again for this request (a second call bills a second image). Embed this exact url in an image block now; the UI shows a generating card and swaps in the finished image by itself."
-            })),
+        match firebat_core::tool_registry::image_gen_call(&self.media, &self.module, &args).await {
+            Ok(mut v) => {
+                v["success"] = Value::Bool(true);
+                Ok(v)
+            }
             Err(e) => Ok(serde_json::json!({"success": false, "error": e})),
         }
     }
@@ -2640,7 +2635,7 @@ pub async fn register_builtin_tools(state: &Arc<McpServerState>, deps: BuiltinDe
             "path": {"type": "string"},
             "inputData": {"type": "object"}
         }))),
-        handler: Arc::new(ExecuteHandler { module: deps.module }),
+        handler: Arc::new(ExecuteHandler { module: deps.module.clone() }),
     }).await;
 
     // Schedule / Task — trigger 시각은 cronTime/runAt/delaySec 중 직접 하나만 지정.
@@ -2860,7 +2855,7 @@ pub async fn register_builtin_tools(state: &Arc<McpServerState>, deps: BuiltinDe
             "model": {"type":"string"},
             "aspectRatio": {"type":"string"}
         }))),
-        handler: Arc::new(ImageGenHandler { media: deps.media }),
+        handler: Arc::new(ImageGenHandler { media: deps.media, module: deps.module.clone() }),
     }).await;
 
     // AI 메타
@@ -3454,7 +3449,8 @@ mod module_door_tests {
         let url = place["url"].as_str().unwrap().to_string();
         let slug = place["slug"].as_str().unwrap().to_string();
         assert!(url.starts_with("/user/media/") && url.ends_with(".webp"), "{url}");
-        assert_eq!(out.data["pendingMedia"]["r1"], place);
+        assert_eq!(out.data["pendingMedia"][0]["slot"], "r1");
+        assert_eq!(out.data["pendingMedia"][0]["url"], place["url"]);
         let rec = media.stat(&slug).await.unwrap().unwrap();
         assert_eq!(rec.status.as_deref(), Some("rendering"));
         assert!(rec.wait_until.unwrap() > now() * 1000);
