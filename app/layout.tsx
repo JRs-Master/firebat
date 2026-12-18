@@ -18,6 +18,10 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
+  // The on-screen keyboard shrinks the page, so what sits at the bottom (the chat composer, a
+  // form's button) stays above it. Chrome on Android has defaulted to resizes-visual since 108:
+  // the keyboard only covers the page, and a full-height layout cannot scroll its bottom into view.
+  interactiveWidget: 'resizes-content',
 };
 
 // metadataBase — the origin Next resolves relative OG image / Twitter card URLs against.
