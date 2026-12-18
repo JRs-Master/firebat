@@ -45,7 +45,7 @@ INBOX_HISTORY = 30
 # A message Muse took is answered within this long or offered again (MAX_TAKES applies).
 TALK_LEASE = 30 * 60
 # Upload addresses handed out with each taken message, for the files of its answer.
-SLOTS_PER_MESSAGE = 5
+SLOTS_PER_MESSAGE = 10
 TALK_SLOT = re.compile(r"^(m\d{14}[0-9a-f]{4})-f(\d+)$")
 # Slots the owner's chat screen uploads its attachments to, before saying the message.
 ATTACH_SLOT = re.compile(r"^a\d{14}[0-9a-f]{4}-f\d+$")
