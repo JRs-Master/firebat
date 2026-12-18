@@ -2308,7 +2308,7 @@ fn register_media_tools(tools: &Arc<ToolManager>, h: &CoreToolHandlers) {
 /// the call to the next — the built-in without an image model configured, a module that held no
 /// place. FC and MCP both call this, so the two cannot route differently.
 pub async fn image_gen_call(
-    media: &crate::managers::media::MediaManager,
+    media: &Arc<crate::managers::media::MediaManager>,
     module: &crate::managers::module::ModuleManager,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -2334,7 +2334,7 @@ pub async fn image_gen_call(
 
 /// The built-in answer: the configured image model, through the media store.
 async fn builtin_image_gen(
-    media: &crate::managers::media::MediaManager,
+    media: &Arc<crate::managers::media::MediaManager>,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let input = parse_generate_image_input(args)?;
