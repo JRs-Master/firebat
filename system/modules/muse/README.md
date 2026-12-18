@@ -26,9 +26,10 @@
 
 ## 2. 깨우기
 
-- `GET https://<도메인>/api/module-status/muse`를 20초마다 확인한다.
+- `GET https://<도메인>/api/module-status/muse`를 5초마다 확인한다.
   인증은 없다. 응답은 `{"pending":N,"requests":R,"messages":M}` 형태이고,
-  `pending = requests(만들 요청) + messages(답할 말)`이다.
+  `pending = requests(만들 요청) + messages(답할 말)`이다. 핑은 숫자만
+  돌려주는 가벼운 확인이라 5초 간격이어도 부담이 없다.
 - Muse 훅(hook)으로 이 주소를 폴링해 `pending > 0`일 때만 에이전트를
   깨운다. 훅 스크립트는 비밀을 가질 수 없으므로 핑은 인증 없이 열린다.
 - 한 건을 닫은 뒤 핑을 다시 확인해 남은 일이 있으면 계속 처리한다.
