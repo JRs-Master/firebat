@@ -327,7 +327,8 @@ takes requests from a queue and sends files back. None of them hands out the adm
   settings screen issues it (no typing) and shows it once to copy. Whoever holds it sees two tools,
   `run_module_action` and `get_action_schema`, and only for the modules that declared the **same**
   secret name — so two modules that share a helper share one key. The usual ladder applies:
-  `get_action_schema(module, action)` before the call, valid for 30 minutes.
+  `get_action_schema(module, action)` before the call, valid for 24 hours per key (across
+  connections) — a conversation's own window stays 30 minutes.
 - **`upload`** — your module may hand out upload addresses with `_uploadSlots` (table above). The
   helper POSTs the file as the raw body to the address, unchanged, with `Content-Type` and
   optionally `X-Content-SHA256` (lowercase hex). The framework checks signature (403), expiry

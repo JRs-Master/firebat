@@ -20,6 +20,9 @@
 //! the conversation id when it knows one and a session token when it does not; the store only
 //! needs a stable string to hang state on, and unifying the *shape* is what removes the drift.
 //!
+//! One caller is not a conversation: a helper on a module key (`mcpAccess`) connects afresh for
+//! every piece of work, for days. Its schema stamps hang on the key and stay [`KEY_SCHEMA_TTL`].
+//!
 //! Sliding means a lookup is also a touch: asking `schema_ok` for a pair the model keeps using
 //! restamps it, so a long working conversation never re-fetches a schema it is actively relying
 //! on, while a pair fetched once and abandoned falls out of the window on schedule. A global cap
@@ -37,6 +40,19 @@ use std::time::{Duration, Instant};
 /// How long a schema stamp or a run stamp stays valid. Every procedure uses one window so the
 /// model does not have to hold two different notions of "recent".
 pub const SCOPE_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// The schema window of a module key. The caller is a program that read the contract when it was
+/// set up; a half-hour window made it read the same contract again for every message that came
+/// after a quiet spell (Muse, 2026-12-19). A changed schema still reaches it — as the validation
+/// error of the next call.
+pub const KEY_SCHEMA_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+const KEY_SCOPE: &str = "key:";
+
+/// How long a schema stamp counts in this scope.
+fn schema_ttl(scope_key: &str) -> Duration {
+    if scope_key.starts_with(KEY_SCOPE) { KEY_SCHEMA_TTL } else { SCOPE_TTL }
+}
 
 /// Distinct `module:action` pairs remembered per scope. The MCP store bounded these with the
 /// corpus cap (60); a conversation that works across several modules can legitimately pass that,
@@ -58,10 +74,15 @@ pub const PRODUCED_MAX: usize = 20;
 /// which is exactly the dual-registry drift the shared store exists to end. The text is the next
 /// move plus the one piece of state worth disclosing (how long the fetch counts); the WHY
 /// paragraph it used to carry taught nothing the refusal itself does not already enforce.
-pub fn discovery_reject(module: &str, action: &str) -> String {
+pub fn discovery_reject(scope_key: &str, module: &str, action: &str) -> String {
+    let counts = if schema_ttl(scope_key) == KEY_SCHEMA_TTL {
+        "24 hours on this key"
+    } else {
+        "the next 30 minutes of this conversation"
+    };
     format!(
         "Standard procedure: call get_action_schema(\"{module}\", \"{action}\") first — it counts \
-         for the next 30 minutes of this conversation — then invoke with exactly the parameters \
+         for {counts} — then invoke with exactly the parameters \
          it lists. Several schemas can be fetched in one round."
     )
 }
@@ -178,6 +199,11 @@ pub fn scope_key(conversation_id: Option<&str>, fallback: &str) -> String {
     }
 }
 
+/// The scope key for a caller holding a module key: the key itself, whatever connection it comes on.
+pub fn module_key_scope(token: &str) -> String {
+    format!("{KEY_SCOPE}{token}")
+}
+
 // ── discovery-first gate ─────────────────────────────────────────────────────
 
 /// Record that `get_action_schema(module, action)` was fetched in this scope.
@@ -210,7 +236,7 @@ pub fn discovered_actions(scope_key: &str, module: &str) -> Vec<String> {
     let Some(state) = map.get_mut(scope_key) else {
         return Vec::new();
     };
-    evict_schema(&mut state.schema_seen, now);
+    evict_schema(&mut state.schema_seen, now, schema_ttl(scope_key));
     let prefix = format!("{}:", canon_module(module));
     let mut out: Vec<String> = state
         .schema_seen
@@ -235,7 +261,7 @@ pub fn discovered_all(scope_key: &str) -> Vec<(String, Vec<String>)> {
     let Some(state) = map.get_mut(scope_key) else {
         return Vec::new();
     };
-    evict_schema(&mut state.schema_seen, now);
+    evict_schema(&mut state.schema_seen, now, schema_ttl(scope_key));
     let mut by_module: HashMap<String, Vec<String>> = HashMap::new();
     for key in state.schema_seen.keys() {
         // Keys are built by `gate_key` as `module:action`; a module name never contains ':' after
@@ -436,7 +462,7 @@ fn record_schema_at(scope_key: &str, module: &str, action: &str, now: Instant) {
         .or_insert_with(|| ScopeState::new(now));
     state.last_touch = now;
     state.schema_seen.insert(gate_key(module, action), now);
-    evict_schema(&mut state.schema_seen, now);
+    evict_schema(&mut state.schema_seen, now, schema_ttl(scope_key));
     enforce_scope_cap(&mut map, now);
 }
 
@@ -448,7 +474,7 @@ fn schema_ok_at(scope_key: &str, module: &str, action: &str, now: Instant) -> bo
         return false;
     };
     state.last_touch = now;
-    evict_schema(&mut state.schema_seen, now);
+    evict_schema(&mut state.schema_seen, now, schema_ttl(scope_key));
     let key = gate_key(module, action);
     match state.schema_seen.get_mut(&key) {
         Some(stamp) => {
@@ -508,8 +534,8 @@ fn evict_produced(q: &mut VecDeque<(Instant, ProducedFile)>, now: Instant) {
 }
 
 /// Lazy eviction for the gate — expired stamps, then the oldest stamps over the cap.
-fn evict_schema(seen: &mut HashMap<String, Instant>, now: Instant) {
-    seen.retain(|_, t| now.saturating_duration_since(*t) <= SCOPE_TTL);
+fn evict_schema(seen: &mut HashMap<String, Instant>, now: Instant, ttl: Duration) {
+    seen.retain(|_, t| now.saturating_duration_since(*t) <= ttl);
     if seen.len() <= SCHEMA_SEEN_MAX {
         return;
     }
@@ -526,7 +552,7 @@ fn enforce_scope_cap(map: &mut HashMap<String, ScopeState>, now: Instant) {
     if map.len() <= MAX_SCOPES {
         return;
     }
-    map.retain(|_, s| now.saturating_duration_since(s.last_touch) <= SCOPE_TTL);
+    map.retain(|k, s| now.saturating_duration_since(s.last_touch) <= schema_ttl(k));
     if map.len() <= MAX_SCOPES {
         return;
     }
@@ -631,6 +657,37 @@ mod tests {
         let t1 = t0 + mins(30);
         assert!(!schema_ok_at(k, "kiwoom", "ka10081", t1 + mins(31)));
         forget(k);
+    }
+
+    /// A module key is one caller across connections and days: its stamp outlives the half hour a
+    /// conversation gets, slides with use, still ends — and the sweep that drops a conversation
+    /// idle for half an hour leaves it.
+    #[test]
+    fn a_module_key_keeps_its_schema_for_a_day() {
+        let _g = lock();
+        let (key, conv) = (module_key_scope("test-key-day"), "test:conv-day");
+        forget(&key);
+        forget(conv);
+        let t0 = Instant::now();
+
+        record_schema_at(&key, "muse", "inbox", t0);
+        record_schema_at(conv, "muse", "inbox", t0);
+        // An hour later the store goes one over its cap: the idle conversation goes, the key stays.
+        let t1 = t0 + mins(60);
+        for i in 0..MAX_SCOPES - 1 {
+            record_run_at(&format!("test:key-fill-{i}"), "m", t1);
+        }
+        assert!(!schema_ok_at(conv, "muse", "inbox", t1));
+        assert!(schema_ok_at(&key, "muse", "inbox", t1));
+        assert!(schema_ok_at(&key, "muse", "inbox", t1 + mins(23 * 60)));
+        assert!(!schema_ok_at(&key, "muse", "inbox", t1 + mins(23 * 60 + 25 * 60)));
+
+        assert!(discovery_reject(&key, "muse", "inbox").contains("24 hours on this key"));
+        assert!(discovery_reject(conv, "muse", "inbox").contains("30 minutes of this conversation"));
+        forget(&key);
+        for i in 0..MAX_SCOPES - 1 {
+            forget(&format!("test:key-fill-{i}"));
+        }
     }
 
     /// A schema fetched under one dialect must unlock the call made under another — this is the

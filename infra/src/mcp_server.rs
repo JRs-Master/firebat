@@ -468,6 +468,7 @@ async fn handle_rpc(
         },
     };
     let origin = request_origin(&headers);
+    let scope = call_scope(&token, key_modules.is_some());
     if req.jsonrpc != "2.0" {
         return rpc_error(req.id.unwrap_or(Value::Null), -32600, "Invalid Request");
     }
@@ -503,7 +504,6 @@ async fn handle_rpc(
         }
         "tools/list" => {
             let id = req.id.unwrap_or(Value::Null);
-            let scope = tool_scope_key(&token);
             let tools = state.tools.read().await;
             let mut items: Vec<ToolListItem> = Vec::with_capacity(tools.len());
             for t in tools.values() {
@@ -592,7 +592,7 @@ async fn handle_rpc(
                     return rpc_success(id, serde_json::json!({ "content": content, "isError": true }));
                 }
             }
-            let call = gated_tool_call(&state, &name, args, &handler, &token);
+            let call = gated_tool_call(&state, &name, args, &handler, &token, &scope);
             // A module key reaches two tools and `cache_read` is not one of them, so a response
             // cut to a preview would be cut for good — this caller gets its rows whole.
             let outcome = if key_modules.is_some() {
@@ -702,6 +702,16 @@ fn tool_scope_key(token: &str) -> String {
     )
 }
 
+/// The scope of one HTTP request: a module key keeps its own (a day, across connections), every
+/// other caller is its conversation or its token.
+fn call_scope(token: &str, on_module_key: bool) -> String {
+    if on_module_key {
+        conversation_scope::module_key_scope(token)
+    } else {
+        tool_scope_key(token)
+    }
+}
+
 /// CLI 자기 홈(temp)에 떨어진 이미지 파일 경로를 갤러리 URL 로 치환한다.
 ///
 /// 왜 게이트인가: CLI(codex)가 자기 내장 이미지 도구를 쓰면 **로컬 파일 경로**만 손에 쥐고, 그걸
@@ -807,10 +817,10 @@ async fn gated_tool_call(
     args: Value,
     handler: &Arc<dyn McpToolHandler>,
     token: &str,
-) -> Result<Value, String> {
     // Conversation when the token is bound to one, the token itself otherwise — the FC path of
-    // the same conversation writes and reads this same scope.
-    let scope = tool_scope_key(token);
+    // the same conversation writes and reads this same scope. A module key has its own.
+    scope: &str,
+) -> Result<Value, String> {
     // CLI 로컬 이미지 경로 → 갤러리 URL (grounding 검사보다 먼저 — 치환된 값이 게이트를 통과해야).
     let args = substitute_cli_local_images(state, args).await;
     // Which module this call targets — from the handler, which knows, rather than from the tool
@@ -832,10 +842,10 @@ async fn gated_tool_call(
         let multi_action = state.action_selectors.read().await.contains(module);
         let action = args.get("action").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
         if let (true, Some(act)) = (multi_action, action) {
-            if !conversation_scope::schema_ok(&scope, module, act) {
+            if !conversation_scope::schema_ok(scope, module, act) {
                 tracing::info!(target: "discovery", tool = name, module = module, action = act,
                     "discovery-first reject — schema not fetched in this conversation window");
-                return Err(conversation_scope::discovery_reject(module, act));
+                return Err(conversation_scope::discovery_reject(scope, module, act));
             }
         }
     }
@@ -845,7 +855,7 @@ async fn gated_tool_call(
             args.get("action").and_then(|v| v.as_str()),
         ) {
             // Recorded on the attempt — a wrong id unlocks nothing the model can call.
-            conversation_scope::record_schema(&scope, m, a);
+            conversation_scope::record_schema(scope, m, a);
         }
     }
     // needs gate (v3) — a row-declared prerequisite module must have RUN in this conversation.
@@ -858,7 +868,7 @@ async fn gated_tool_call(
                 // Single-action modules key their one derived row by the module name.
                 let declared = gates.needs.get(act).or_else(|| gates.needs.get(module));
                 if let Some(list) = declared {
-                    let unmet = conversation_scope::unmet_needs(&scope, list);
+                    let unmet = conversation_scope::unmet_needs(scope, list);
                     if !unmet.is_empty() {
                         tracing::info!(target: "needs", tool = name, module = module, action = act,
                             unmet = ?unmet, "needs reject — declared prerequisite not run");
@@ -890,10 +900,10 @@ async fn gated_tool_call(
         // the window (mirror of the FC path; success only).
         if let Some(m) = target_module.as_deref() {
             if !matches!(v.get("success").and_then(Value::as_bool), Some(false)) {
-                conversation_scope::record_run(&scope, m);
+                conversation_scope::record_run(scope, m);
                 if let Some(a) = called_action.as_deref() {
                     // Mirror of the FC path — `needs: ["module:action"]` gates read this line.
-                    conversation_scope::record_run(&scope, &format!("{m}:{a}"));
+                    conversation_scope::record_run(scope, &format!("{m}:{a}"));
                 }
             }
         }
@@ -913,7 +923,7 @@ async fn gated_tool_call(
                     "produced file recorded for this conversation's turn"
                 );
                 conversation_scope::record_produced_file(
-                    &scope,
+                    scope,
                     &f.url,
                     &f.name,
                     f.content_type.as_deref(),
@@ -3139,7 +3149,7 @@ async fn dispatch_method(
                     "isError": true
                 })));
             }
-            match gated_tool_call(state, &name, args, &handler, "stdio").await {
+            match gated_tool_call(state, &name, args, &handler, "stdio", &tool_scope_key("stdio")).await {
                 Ok(result) => {
                     let text = serde_json::to_string(&result).unwrap_or_else(|_| "null".to_string());
                     Ok(Some(serde_json::json!({
@@ -3585,6 +3595,15 @@ mod module_door_tests {
         assert_eq!(mm.public_status("door").await.unwrap_err(), 404);
         assert_eq!(mm.public_status("../door").await.unwrap_err(), 404);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The same key on a new connection is the same caller, and it is not the caller an ordinary
+    /// token of the same text would be.
+    #[test]
+    fn a_module_key_call_lands_on_the_key_scope() {
+        assert_eq!(call_scope("k-1", true), conversation_scope::module_key_scope("k-1"));
+        assert_eq!(call_scope("k-1", false), tool_scope_key("k-1"));
+        assert_ne!(call_scope("k-1", true), call_scope("k-1", false));
     }
 
     #[test]

@@ -3967,7 +3967,7 @@ impl AiManager {
                                 None
                             } else {
                                 Some(crate::utils::conversation_scope::discovery_reject(
-                                    &module, act,
+                                    &tool_scope, &module, act,
                                 ))
                             }
                         }
