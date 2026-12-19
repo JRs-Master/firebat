@@ -339,7 +339,7 @@ takes requests from a queue and sends files back. None of them hands out the adm
   stored and the sender gets 502 — the same file again retries only your action. Images are
   checked by their bytes (415 when they are not the image the type claims). A slot that holds a
   place (`_mediaPending`) is filled in place: same slug, the extension of what arrived.
-  `types` may name images, video (`video/mp4`, `video/webm`, `video/quicktime`), PDF, Office
+  `types` may name images, video (`video/mp4`, `video/webm`, `video/quicktime`), sound (`audio/*`: mp3, wav, m4a, ogg, flac, webm, MIDI), PDF, Office
   (docx · xlsx · pptx), `application/vnd.hancom.hwpx`, `application/zip`
   (`application/x-zip-compressed` is the same file from Windows browsers) and UTF-8 text
   (`text/markdown`, `text/plain`, `text/csv`). Each is checked by its bytes the way images are.
