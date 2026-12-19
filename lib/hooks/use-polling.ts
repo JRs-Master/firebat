@@ -26,7 +26,8 @@ interface UsePollingOpts {
   onTick: () => void | Promise<void>;
   /** false 면 polling 일시정지. condition 동적 변경 시 자동 재시작. */
   enabled?: boolean;
-  /** 첫 tick 즉시 실행 여부 (기본 true). false 면 첫 tick = interval 후. */
+  /** Whether the first tick runs at once (default true). false = after one interval. It says
+   *  nothing about coming back from the background: that always ticks at once. */
   fireImmediately?: boolean;
   /** 탭 백그라운드 시 polling 일시정지 (기본 true). 배터리 / API 비용 절감. */
   pauseOnHidden?: boolean;
@@ -46,9 +47,9 @@ export function usePolling(opts: UsePollingOpts): void {
       if (cancelled) return;
       void onTickRef.current();
     };
-    const start = () => {
+    const start = (now: boolean) => {
       if (timer != null) return;
-      if (fireImmediately) tick();
+      if (now) tick();
       timer = setInterval(tick, interval);
     };
     const stop = () => {
@@ -59,15 +60,17 @@ export function usePolling(opts: UsePollingOpts): void {
 
     const handleVisibility = () => {
       if (typeof document === 'undefined') return;
+      // Nothing was read while hidden, so what is on screen is as old as the absence. Waiting
+      // one more interval shows that old state to a reader who only glances.
       if (document.hidden) stop();
-      else start();
+      else start(true);
     };
 
     if (pauseOnHidden && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
-      if (!document.hidden) start();
+      if (!document.hidden) start(fireImmediately);
     } else {
-      start();
+      start(fireImmediately);
     }
 
     return () => {
