@@ -40,9 +40,8 @@ KEEP_SECS = 30 * 24 * 3600
 # The conversation keeps this many messages; one message holds at most this many characters.
 TALK_KEEP = 500
 TALK_MAX_CHARS = 20000
-# What the screen shows, and the history inbox carries so Muse continues the conversation.
+# What the screen shows.
 THREAD_SHOWN = 200
-INBOX_HISTORY = 30
 # A message Muse took is answered within this long or offered again (MAX_TAKES applies).
 TALK_LEASE = 30 * 60
 # Upload addresses handed out with each taken message, for the files of its answer.
@@ -334,10 +333,10 @@ def load_talk():
         with open(TALK, encoding="utf-8") as fh:
             t = json.load(fh)
         if isinstance(t, dict):
-            return {"messages": t.get("messages") or [], "uploads": t.get("uploads") or {}}
+            return {"messages": t.get("messages") or [], "uploads": t.get("uploads") or {}, "clearedAt": t.get("clearedAt")}
     except (FileNotFoundError, json.JSONDecodeError):
         pass
-    return {"messages": [], "uploads": {}}
+    return {"messages": [], "uploads": {}, "clearedAt": None}
 
 
 def save_talk(t):
@@ -346,7 +345,7 @@ def save_talk(t):
     uploads = {k: v for k, v in t["uploads"].items() if TALK_SLOT.match(k).group(1) in keep}
     tmp = TALK + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({"messages": msgs, "uploads": uploads}, fh, ensure_ascii=False)
+        json.dump({"messages": msgs, "uploads": uploads, "clearedAt": t.get("clearedAt")}, fh, ensure_ascii=False)
     os.replace(tmp, TALK)
 
 
@@ -482,7 +481,7 @@ def act_clear(_inp):
     """The owner empties the conversation from the chat screen. Files stay in the media store."""
     with locked():
         n = len(load_talk()["messages"])
-        save_talk({"messages": [], "uploads": {}})
+        save_talk({"messages": [], "uploads": {}, "clearedAt": time.time()})
     out(True, {"cleared": n})
 
 
@@ -506,17 +505,15 @@ def act_inbox(inp):
             m["leaseUntil"] = now + TALK_LEASE
             taken.append(m)
         save_talk(t)
-        msgs = t["messages"]
-    first = min((msgs.index(m) for m in taken), default=len(msgs))
-    history = msgs[max(0, first - INBOX_HISTORY):first]
     data = {
         "messages": [dict(message_view(m), uploadSlots=[f"{m['id']}-f{i}" for i in range(1, SLOTS_PER_MESSAGE + 1)])
                      for m in taken],
-        # What came before the first taken message — the conversation to continue from.
-        "history": [message_view(m) for m in history],
         "_uploadSlots": [{"slot": f"{m['id']}-f{i}", "ttlSec": TALK_LEASE}
                          for m in taken for i in range(1, SLOTS_PER_MESSAGE + 1)],
     }
+    # Muse keeps the conversation in a log of its own; the owner emptying this one shows there too.
+    if t["clearedAt"]:
+        data["clearedAt"] = iso(t["clearedAt"])
     if taken:
         data["next"] = INBOX_NEXT
     out(True, data)
