@@ -42,10 +42,14 @@ TALK_KEEP = 500
 TALK_MAX_CHARS = 20000
 # What the screen shows.
 THREAD_SHOWN = 200
-# A message Muse took is answered within this long or offered again (MAX_TAKES applies).
-TALK_LEASE = 30 * 60
-# Upload addresses handed out with each taken message, for the files of its answer.
+# A message Muse took is answered within this long or offered again (MAX_TAKES applies). A worker
+# that stops mid-way holds the message until then. Longer work leaves an interim answer and
+# answers the same message again.
+TALK_LEASE = 10 * 60
+# Upload addresses handed out with each taken message, for the files of its answer. They outlive
+# the lease because the file may belong to that later answer (one hour is the framework's limit).
 SLOTS_PER_MESSAGE = 10
+SLOT_TTL = 60 * 60
 TALK_SLOT = re.compile(r"^(m\d{14}[0-9a-f]{4})-f(\d+)$")
 # Slots the owner's chat screen uploads its attachments to, before saying the message.
 ATTACH_SLOT = re.compile(r"^a\d{14}[0-9a-f]{4}-f\d+$")
@@ -474,7 +478,8 @@ INBOX_NEXT = ("Answer each with answer {to: [its id], text (markdown), files?: [
               "For a file, upload it to one of the message's uploadSlots (data.uploadUrls[slot]) first, then name "
               "that slot in files. For a picture or video you make, file it with request {type, prompt} and put its "
               "id in requests — the conversation shows it being made, and you deliver it the usual way (list → upload). "
-              "Could not answer: fail {id, error}. A message you took comes back after 30 minutes unanswered.")
+              f"Could not answer: fail {{id, error}}. A message you took comes back after {TALK_LEASE // 60} minutes "
+              "unanswered; for longer work leave an interim answer first and answer the same id again.")
 
 
 def act_clear(_inp):
@@ -508,7 +513,7 @@ def act_inbox(inp):
     data = {
         "messages": [dict(message_view(m), uploadSlots=[f"{m['id']}-f{i}" for i in range(1, SLOTS_PER_MESSAGE + 1)])
                      for m in taken],
-        "_uploadSlots": [{"slot": f"{m['id']}-f{i}", "ttlSec": TALK_LEASE}
+        "_uploadSlots": [{"slot": f"{m['id']}-f{i}", "ttlSec": SLOT_TTL}
                          for m in taken for i in range(1, SLOTS_PER_MESSAGE + 1)],
     }
     # Muse keeps the conversation in a log of its own; the owner emptying this one shows there too.
