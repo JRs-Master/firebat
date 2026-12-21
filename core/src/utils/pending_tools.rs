@@ -124,6 +124,11 @@ pub struct DeletePageArgs {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleTaskArgs {
+    /// The job id the caller asked for. Dropped until 2026-12-22, so an approved job got a fresh
+    /// id and a calendar event that had already been linked to the requested one pointed at
+    /// nothing. The commit keeps it unless it is empty or names a job that is already registered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1012,6 +1017,25 @@ mod tests {
             }).unwrap()).unwrap();
         let PendingActionArgs::SavePage(r) = round else { panic!("variant 불일치") };
         assert_eq!(r.project.as_deref(), Some("games"));
+    }
+
+    /// Same class as the page metadata above: the job id the caller asked for has to survive the
+    /// card, because the caller may already have used it elsewhere (a calendar event's
+    /// `linkedJobId`). Until 2026-12-22 it was dropped here and the approved job got another id.
+    #[test]
+    fn a_schedule_card_carries_the_requested_job_id() {
+        let args = serde_json::json!({
+            "jobId": "remind-20270201",
+            "targetPath": "reminder",
+            "runAt": "2027-02-01T09:00:00+09:00",
+            "executionMode": "pipeline",
+            "pipeline": [{"type": "TOOL_CALL", "tool": "run_module_action",
+                          "inputData": {"module": "telegram", "action": "send-message", "text": "hi"}}],
+        });
+        let parsed = PendingActionArgs::from_call("schedule_task", &args).unwrap();
+        let v = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(v["name"], "schedule_task");
+        assert_eq!(v["jobId"], "remind-20270201");
     }
 
     #[test]

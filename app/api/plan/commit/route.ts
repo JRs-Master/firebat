@@ -3,7 +3,7 @@ import { withAuth } from '../../../../lib/with-api-error';
 import { getPending, consumePending } from '../../../../lib/api-gen/ai';
 import { writeFile, deleteFile } from '../../../../lib/api-gen/storage';
 import { savePage, deletePage } from '../../../../lib/api-gen/page';
-import { scheduleCronJob, cancelCronJob } from '../../../../lib/api-gen/schedule';
+import { scheduleCronJob, cancelCronJob, listCronJobs } from '../../../../lib/api-gen/schedule';
 import { run as runModuleRpc } from '../../../../lib/api-gen/module';
 
 /**
@@ -120,7 +120,17 @@ export const POST = withAuth(async (req: NextRequest) => {
           effDelaySec = undefined;
         }
 
-        const jobId = `cron-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        // The requested id is a name the caller may already have used elsewhere (a calendar
+        // event's linkedJobId points at it), so keep it. A fresh one only when it is empty or names
+        // a job that is already registered: registering over an existing id replaces that job, and
+        // a card that says "register" must not do that.
+        const requested = typeof args.jobId === 'string' ? args.jobId.trim() : '';
+        let jobId = '';
+        if (requested) {
+          const listed = await listCronJobs();
+          if (listed.ok && !(listed.data ?? []).some((j) => j.jobId === requested)) jobId = requested;
+        }
+        if (!jobId) jobId = `cron-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const inputData = args.inputData as Record<string, unknown> | undefined;
         const pipeline = args.pipeline as unknown[] | undefined;
         const runWhen = args.runWhen as unknown;
