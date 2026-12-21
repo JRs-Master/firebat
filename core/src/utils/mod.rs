@@ -30,6 +30,7 @@ pub mod secret_schema;
 pub mod cron_context;
 pub mod hub_context;
 pub mod conversation_scope;
+pub mod webhook_queue;
 pub mod row_slice;
 pub mod net_guard;
 pub mod error_chain;

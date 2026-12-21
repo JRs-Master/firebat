@@ -310,6 +310,19 @@ you distilled, and delivers the answer through `replyAction` with your `replyArg
 Everything vendor-shaped — the header name, the payload fields, WHO is authorized — is decided
 inside your actions, never by the framework.
 
+`parseAction` may also return `route: {module, action, args}` — for a message that replies to one
+whose answer is a procedure (a notice a schedule sent: "reply with the link"). The framework runs
+that action with `args`, no AI turn, and replies with its `data.message` (a plain "done" if it
+wrote none). An action behind an approval or the screen is never run this way; if the routed
+action fails, the AI answers, told why. Record the route when your module sends the message —
+never take it from the sender. Telegram's `send-message` takes `replyRoute: {module, action, param}`
+for this, and its `parse-webhook` returns the route when the owner replies to that message.
+
+When the AI cannot run (usage limit, provider down), the message waits: the sender is told at once,
+the framework tries again every 15 minutes and answers when the AI is back, and after a day — or
+three tries that reached the model — it tells the sender it gave up. Those texts are the
+framework's (`language/*.json` → `webhook.*`), sent through your `replyAction`.
+
 ## When a helper outside reaches in (mcpAccess · upload · publicStatus)
 
 Three declarations for a program outside Firebat that works for your module — a generator that

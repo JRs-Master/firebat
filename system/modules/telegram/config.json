@@ -115,6 +115,29 @@
         "type": "boolean",
         "default": false,
         "description": "If true, sends a silent push notification."
+      },
+      "replyRoute": {
+        "type": "object",
+        "description": "[send-message] The action that answers a reply to this message: {module, action, param}. The reply's text goes to that action as `param`, without an AI turn; if the action fails, the AI answers the reply instead. For notices a schedule sends.",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module whose action answers the reply."
+          },
+          "action": {
+            "type": "string",
+            "description": "Action that answers the reply."
+          },
+          "param": {
+            "type": "string",
+            "description": "That action's parameter that receives the reply's text."
+          }
+        },
+        "required": [
+          "module",
+          "action",
+          "param"
+        ]
       }
     },
     "required": [

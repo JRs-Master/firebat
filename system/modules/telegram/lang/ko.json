@@ -10,7 +10,8 @@
     "api_description": "{{description}}",
     "api_status": "HTTP {{status}}",
     "timeout": "timeout ({{seconds}}초 초과)",
-    "runtime": "{{message}}"
+    "runtime": "{{message}}",
+    "reply_route_invalid": "replyRoute 는 {module, action, param} 이어야 합니다 — 소문자 이름과 매개변수 이름."
   },
   "settings": {
     "bruteForceAlert": {

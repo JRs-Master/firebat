@@ -1415,6 +1415,9 @@ async fn main() -> Result<()> {
         .with_core(core.clone())
         // Inbound webhooks (config `webhook`) — parse → AI turn → declared reply action.
         .with_ai(ai_manager.clone());
+    // A webhook message the AI could not answer (usage limit, provider down) waits in a queue; this
+    // loop answers it once the AI is back, and tells the sender if it never is.
+    grpc::module::spawn_webhook_retry(module_manager.clone(), ai_manager.clone());
     // modules = module 블록 publish-bake (pending 승인 commit·hub·admin 라우트 전부 이 Save 경유).
     let page_service =
         grpc::page::PageServiceImpl::new(

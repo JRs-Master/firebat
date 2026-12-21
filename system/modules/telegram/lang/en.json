@@ -10,7 +10,8 @@
     "api_description": "{{description}}",
     "api_status": "HTTP {{status}}",
     "timeout": "timeout (exceeded {{seconds}}s)",
-    "runtime": "{{message}}"
+    "runtime": "{{message}}",
+    "reply_route_invalid": "replyRoute must be {module, action, param} — lowercase names and a parameter name."
   },
   "settings": {
     "bruteForceAlert": {

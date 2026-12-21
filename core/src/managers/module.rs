@@ -147,7 +147,8 @@ pub struct WebhookDecl {
     pub secret: String,
     /// The HTTP header the vendor sends that token in — vendor dialect, so declared.
     pub secret_header: String,
-    /// Action that turns a vendor payload into `{proceed, prompt?, replyArgs?}`.
+    /// Action that turns a vendor payload into `{proceed, prompt?, replyArgs?, route?}` — `route` =
+    /// `{module, action, args}` the reply goes to without an AI turn (`grpc::module::run_route`).
     pub parse_action: String,
     /// Action that delivers the AI reply. None = receive-only webhook (parse records, nobody answers).
     pub reply_action: Option<String>,

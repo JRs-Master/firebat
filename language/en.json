@@ -1033,5 +1033,10 @@
     "clear_ok": "Clear",
     "clear_failed": "Could not clear",
     "new_reply": "New reply"
+  },
+  "webhook": {
+    "queued": "The AI cannot answer right now. This message is waiting in a queue and will be answered when the AI is back.",
+    "gave_up": "The AI could not handle a waiting message in the end. Send it again if it still matters. — {{excerpt}}",
+    "done": "Done."
   }
 }

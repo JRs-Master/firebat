@@ -487,9 +487,10 @@ impl ModuleService for ModuleServiceImpl {
         &self,
         req: Request<ModuleWebhookProcessRequest>,
     ) -> Result<Response<ModuleWebhookProcessResponse>, TonicStatus> {
-        // Mechanism only: hand the vendor payload to the declared parse action, run the AI turn
-        // on what it distilled, hand the answer to the declared reply action. Everything that
-        // knows the vendor's shapes ran inside the module.
+        // Mechanism only: hand the vendor payload to the declared parse action, answer what it
+        // distilled — through the action the replied-to message named (`route`), else through an
+        // AI turn — and hand the answer to the declared reply action. Everything that knows the
+        // vendor's shapes ran inside the module.
         let args = req.into_inner();
         let reply_err = |v: serde_json::Value| {
             Ok(Response::new(ModuleWebhookProcessResponse { raw_json: v.to_string() }))
@@ -516,52 +517,67 @@ impl ModuleService for ModuleServiceImpl {
             let note = parsed.get("note").and_then(|v| v.as_str()).unwrap_or("");
             return reply_err(serde_json::json!({"success": true, "skipped": true, "note": note}));
         }
-        let prompt = parsed.get("prompt").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-        let (Some(ai), Some(reply_action), false) =
-            (&self.ai, decl.reply_action.as_deref(), prompt.is_empty())
+        let mut prompt = parsed.get("prompt").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let reply_args = parsed.get("replyArgs").cloned().unwrap_or(serde_json::Value::Null);
+
+        // A reply to a message that named the action answering it (a notice a schedule sent) goes
+        // straight to that action: it is a procedure, so it needs no AI turn and still works while
+        // the AI is down. If the action fails, the AI takes over, told what the action said.
+        if let Some(route) = parsed.get("route") {
+            match run_route(&self.manager, route).await {
+                Routed::Done(message) => {
+                    let text = message
+                        .unwrap_or_else(|| crate::i18n::t("core.webhook.done", None, &[]));
+                    let sent = deliver(
+                        &self.manager,
+                        &args.module,
+                        &decl,
+                        &reply_args,
+                        &as_message(&decl, &text),
+                    )
+                    .await;
+                    return reply_err(sent);
+                }
+                Routed::Failed(why) => {
+                    prompt = format!("{prompt}\n\n[{why}]");
+                }
+                Routed::Skipped(why) => {
+                    tracing::warn!(module = %args.module, reason = %why, "webhook route not run — the AI answers instead");
+                }
+            }
+        }
+
+        let (Some(ai), Some(_), false) = (&self.ai, decl.reply_action.as_deref(), prompt.is_empty())
         else {
             // Receive-only (no reply action / no AI wired / nothing to answer) — the parse ran,
             // whatever it recorded is the outcome.
             return reply_err(serde_json::json!({"success": true, "replied": false}));
         };
-        let llm_opts = crate::ports::LlmCallOpts::default();
-        let ai_opts = crate::ports::AiRequestOpts::default();
-        use crate::managers::ai::render_exec::{fence_to_message, MessageMarkup};
-        let markup = if decl.reply_html.is_some() { MessageMarkup::Html } else { MessageMarkup::Plain };
-        let reply = match ai.process_with_tools_opts(&prompt, &[], &llm_opts, &ai_opts).await {
-            // A message renders no block: its render fences go out as lines a person reads (2026-11-28 — a 날씨 table
-            // reached Telegram as raw JSON), capped at what the vendor shows.
-            Ok(r) => fence_to_message(&r.reply, markup, decl.reply_max_chars),
-            Err(e) => {
-                return reply_err(serde_json::json!({"success": false, "error": format!("AI turn failed: {e}")}))
+        let started = std::time::Instant::now();
+        match ai_answer(ai, &prompt, &decl).await {
+            Ok(text) => reply_err(deliver(&self.manager, &args.module, &decl, &reply_args, &text).await),
+            Err(AiFailure { error, retry: false }) => {
+                reply_err(serde_json::json!({"success": false, "error": error}))
             }
-        };
-        if reply.is_empty() {
-            return reply_err(serde_json::json!({"success": false, "error": "AI turn produced no reply"}));
-        }
-        let mut send_input = serde_json::Map::new();
-        send_input.insert("action".into(), serde_json::Value::String(reply_action.to_string()));
-        if let Some(extra) = parsed.get("replyArgs").and_then(|v| v.as_object()) {
-            for (k, v) in extra {
-                send_input.insert(k.clone(), v.clone());
+            Err(AiFailure { error: e, retry: true }) => {
+                // The AI could not run: keep the message, say so, and let the retry loop answer it.
+                let took = started.elapsed().as_millis() as u64;
+                let now = crate::utils::time::now_ms_u64();
+                let waiting = crate::utils::webhook_queue::Waiting::new(
+                    &args.module,
+                    &prompt,
+                    reply_args.clone(),
+                    now,
+                );
+                if let crate::utils::webhook_queue::Verdict::Retry(w) =
+                    crate::utils::webhook_queue::after_failure(waiting, now, took, &e)
+                {
+                    crate::utils::webhook_queue::push(w);
+                }
+                let notice = as_message(&decl, &crate::i18n::t("core.webhook.queued", None, &[]));
+                deliver(&self.manager, &args.module, &decl, &reply_args, &notice).await;
+                reply_err(serde_json::json!({"success": false, "error": e, "queued": true}))
             }
-        }
-        // The reply is HTML now — say so in the vendor's words the module declared.
-        if let Some(html) = &decl.reply_html {
-            for (k, v) in html {
-                send_input.insert(k.clone(), v.clone());
-            }
-        }
-        send_input.insert(decl.reply_text_param.clone(), serde_json::Value::String(reply));
-        match self.manager.run(&args.module, &serde_json::Value::Object(send_input)).await {
-            Ok(out) if out.success => {
-                reply_err(serde_json::json!({"success": true, "replied": true}))
-            }
-            Ok(out) => reply_err(serde_json::json!({
-                "success": false,
-                "error": format!("{} failed: {}", reply_action, out.error.unwrap_or_default()),
-            })),
-            Err(e) => reply_err(serde_json::json!({"success": false, "error": e.to_string()})),
         }
     }
 
@@ -592,6 +608,192 @@ impl ModuleService for ModuleServiceImpl {
             .map(Into::into)
             .collect();
         Ok(Response::new(ModuleGetPackageStatusResponse { packages }))
+    }
+}
+
+/// What became of a reply routed straight to an action.
+enum Routed {
+    /// The action ran; its `data.message`, if it wrote one, is the reply.
+    Done(Option<String>),
+    /// The action ran and failed — the AI answers, told this.
+    Failed(String),
+    /// Not run (no such module, or an action that needs an approval or the screen) — the AI answers.
+    Skipped(String),
+}
+
+/// Run the action a parse action routed a reply to: `{module, action, args}`. The route was
+/// recorded when the module itself sent the replied-to message, never taken from the sender; an
+/// action behind an approval or the settings screen is still not run from a chat message.
+async fn run_route(manager: &ModuleManager, route: &serde_json::Value) -> Routed {
+    let module = route.get("module").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let action = route.get("action").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if module.is_empty() || action.is_empty() {
+        return Routed::Skipped("the route names no module or action".to_string());
+    }
+    let Some(config) = manager.module_config(module).await else {
+        return Routed::Skipped(format!("the route names an unknown module {module}"));
+    };
+    let gates = manager.action_gates(module).await;
+    if crate::utils::pending_tools::approval_gated(&config, &gates, action)
+        || crate::utils::pending_tools::ui_only_gated(&config, &gates, action)
+    {
+        return Routed::Skipped(format!("{module}.{action} needs an approval or the screen"));
+    }
+    let mut input = serde_json::Map::new();
+    if let Some(given) = route.get("args").and_then(|v| v.as_object()) {
+        for (k, v) in given {
+            input.insert(k.clone(), v.clone());
+        }
+    }
+    input.insert("action".to_string(), serde_json::Value::String(action.to_string()));
+    match manager.run(module, &serde_json::Value::Object(input)).await {
+        Ok(out) if out.success => Routed::Done(
+            out.data
+                .get("message")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from),
+        ),
+        Ok(out) => Routed::Failed(format!(
+            "{module}.{action} was run on this reply and failed: {}",
+            out.error.unwrap_or_default()
+        )),
+        Err(e) => Routed::Failed(format!("{module}.{action} was run on this reply and failed: {e}")),
+    }
+}
+
+/// The answer as the vendor shows it: the declared markup, capped at the declared length.
+fn as_message(decl: &crate::managers::module::WebhookDecl, text: &str) -> String {
+    use crate::managers::ai::render_exec::{fence_to_message, MessageMarkup};
+    let markup = if decl.reply_html.is_some() { MessageMarkup::Html } else { MessageMarkup::Plain };
+    fence_to_message(text, markup, decl.reply_max_chars)
+}
+
+/// Why an AI turn on a webhook message gave no answer.
+struct AiFailure {
+    error: String,
+    /// The AI could not run (usage limit, provider down) — the same message may get an answer later.
+    /// False when the model ran and answered with nothing: asking again gets the same.
+    retry: bool,
+}
+
+/// One AI turn on a webhook message, rendered for the vendor.
+async fn ai_answer(
+    ai: &crate::managers::ai::AiManager,
+    prompt: &str,
+    decl: &crate::managers::module::WebhookDecl,
+) -> Result<String, AiFailure> {
+    let llm_opts = crate::ports::LlmCallOpts::default();
+    let ai_opts = crate::ports::AiRequestOpts::default();
+    match ai.process_with_tools_opts(prompt, &[], &llm_opts, &ai_opts).await {
+        // A message renders no block: its render fences go out as lines a person reads (2026-11-28 — a 날씨 table
+        // reached Telegram as raw JSON), capped at what the vendor shows.
+        Ok(r) => {
+            let text = as_message(decl, &r.reply);
+            if text.is_empty() {
+                Err(AiFailure { error: "AI turn produced no reply".to_string(), retry: false })
+            } else {
+                Ok(text)
+            }
+        }
+        Err(e) => Err(AiFailure { error: format!("AI turn failed: {e}"), retry: true }),
+    }
+}
+
+/// Send `text` (already rendered) through the declared reply action, the parse action's
+/// `replyArgs` spread in. Returns the outcome the ingress route logs.
+async fn deliver(
+    manager: &ModuleManager,
+    module: &str,
+    decl: &crate::managers::module::WebhookDecl,
+    reply_args: &serde_json::Value,
+    text: &str,
+) -> serde_json::Value {
+    let Some(reply_action) = decl.reply_action.as_deref() else {
+        return serde_json::json!({"success": true, "replied": false});
+    };
+    let mut send_input = serde_json::Map::new();
+    send_input.insert("action".into(), serde_json::Value::String(reply_action.to_string()));
+    if let Some(extra) = reply_args.as_object() {
+        for (k, v) in extra {
+            send_input.insert(k.clone(), v.clone());
+        }
+    }
+    // The reply is HTML now — say so in the vendor's words the module declared.
+    if let Some(html) = &decl.reply_html {
+        for (k, v) in html {
+            send_input.insert(k.clone(), v.clone());
+        }
+    }
+    send_input.insert(decl.reply_text_param.clone(), serde_json::Value::String(text.to_string()));
+    match manager.run(module, &serde_json::Value::Object(send_input)).await {
+        Ok(out) if out.success => serde_json::json!({"success": true, "replied": true}),
+        Ok(out) => serde_json::json!({
+            "success": false,
+            "error": format!("{} failed: {}", reply_action, out.error.unwrap_or_default()),
+        }),
+        Err(e) => serde_json::json!({"success": false, "error": e.to_string()}),
+    }
+}
+
+/// Answer the webhook messages that wait for the AI (`utils::webhook_queue`) — a check every
+/// minute, each message tried every fifteen. Started once at boot.
+pub fn spawn_webhook_retry(manager: Arc<ModuleManager>, ai: Arc<crate::managers::ai::AiManager>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            retry_waiting(&manager, &ai).await;
+        }
+    });
+}
+
+async fn retry_waiting(manager: &ModuleManager, ai: &crate::managers::ai::AiManager) {
+    use crate::utils::webhook_queue as queue;
+    let now = crate::utils::time::now_ms_u64();
+    for w in queue::due(now) {
+        let Some(decl) = manager.webhook_decl(&w.module).await else {
+            // The module no longer takes webhooks — nobody to answer through.
+            queue::remove(&w.id);
+            continue;
+        };
+        let started = std::time::Instant::now();
+        match ai_answer(ai, &w.prompt, &decl).await {
+            Ok(text) => {
+                queue::remove(&w.id);
+                let sent = deliver(manager, &w.module, &decl, &w.reply_args, &text).await;
+                tracing::info!(module = %w.module, tries = w.tries + 1, outcome = %sent, "webhook queue: answered");
+            }
+            Err(AiFailure { error: e, retry }) => {
+                let took = started.elapsed().as_millis() as u64;
+                let now = crate::utils::time::now_ms_u64();
+                let verdict = queue::after_failure(w, now, took, &e);
+                // The model ran and answered with nothing — asking again gets the same.
+                let verdict = match verdict {
+                    queue::Verdict::Retry(w) if !retry => queue::Verdict::GiveUp(w),
+                    v => v,
+                };
+                match verdict {
+                    queue::Verdict::Retry(w) => {
+                        queue::replace(w);
+                        if took < queue::RAN_MS {
+                            // The model never ran — the rest would fail the same way.
+                            queue::postpone_due(now, now + queue::RETRY_EVERY_MS);
+                            break;
+                        }
+                    }
+                    queue::Verdict::GiveUp(w) => {
+                        queue::remove(&w.id);
+                        tracing::warn!(module = %w.module, tries = w.tries, error = %w.last_error, "webhook queue: given up");
+                        let excerpt = queue::excerpt(&w.prompt);
+                        let text = crate::i18n::t("core.webhook.gave_up", None, &[("excerpt", excerpt.as_str())]);
+                        deliver(manager, &w.module, &decl, &w.reply_args, &as_message(&decl, &text)).await;
+                    }
+                }
+            }
+        }
     }
 }
 

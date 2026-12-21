@@ -5,11 +5,11 @@
  * 공식 문서: https://core.telegram.org/bots/api
  *
  * 액션:
- *   send-message   — 텍스트 메시지 (4096자 한도, parseMode 옵션)
+ *   send-message   — 텍스트 메시지 (4096자 한도, parseMode 옵션 · replyRoute = 이 메시지의 답장을 받을 액션)
  *   send-photo     — 이미지 + caption
  *   send-document  — 파일 + caption
  *   send-location  — 위도·경도
- *   parse-webhook  — 프레임워크 웹훅 수신부가 호출: 텔레그램 update → {proceed, prompt, replyArgs}
+ *   parse-webhook  — 프레임워크 웹훅 수신부가 호출: 텔레그램 update → {proceed, prompt, replyArgs, route?}
  *   set-webhook / remove-webhook / webhook-info — 텔레그램 서버에 웹훅 등록·해제·상태
  *
  * 준비 (BotFather 흐름):
@@ -22,10 +22,21 @@
  * 전부 이 모듈 것이고, 프레임워크는 /api/hooks/telegram 수신·시크릿 대조·AI 왕복만 한다.
  */
 
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+
 const API_BASE = 'https://api.telegram.org';
 const TIMEOUT = 15000;
 // How much of the message a reply answers is quoted to the AI.
 const QUOTE_MAX = 1000;
+// Sent messages whose replies go straight to an action (send-message `replyRoute`). The module runs
+// with the Firebat root as its working directory, like every module's data/<name>.
+const ROUTES_DIR = 'data/telegram';
+const ROUTES_FILE = `${ROUTES_DIR}/reply-routes.json`;
+// A notice older than this is no longer answered by its route; the AI answers the reply instead.
+const ROUTE_DAYS = 30;
+const ROUTES_MAX = 1000;
+const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const PARAM = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 let raw = '';
 process.stdin.setEncoding('utf-8');
@@ -106,8 +117,59 @@ async function handleSendMessage(token, chatId, data) {
     disable_notification: !!data.disableNotification,
   };
   if (data.parseMode) payload.parse_mode = data.parseMode;
+  const route = data.replyRoute == null ? null : replyRoute(data.replyRoute);
+  if (data.replyRoute != null && !route) return outErr('error.reply_route_invalid', {});
   const r = await tgRequest(token, 'sendMessage', payload);
-  return r.ok ? out(true, null, { messageId: r.result?.message_id }) : outErr(r.errorKey, r.errorParams);
+  if (!r.ok) return outErr(r.errorKey, r.errorParams);
+  const messageId = r.result?.message_id;
+  if (route && messageId != null) rememberRoute(chatId, messageId, route);
+  return out(true, null, { messageId });
+}
+
+/** `{module, action, param}` — the action a reply to this message is handed to, the reply's text as `param`. */
+function replyRoute(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const module = String(v.module || '').trim();
+  const action = String(v.action || '').trim();
+  const param = String(v.param || '').trim();
+  return NAME.test(module) && NAME.test(action) && PARAM.test(param) ? { module, action, param } : null;
+}
+
+function loadRoutes() {
+  try {
+    const v = JSON.parse(readFileSync(ROUTES_FILE, 'utf-8'));
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberRoute(chatId, messageId, route) {
+  const now = Date.now();
+  const kept = Object.entries(loadRoutes())
+    .filter(([, r]) => r && now - Number(r.at || 0) < ROUTE_DAYS * 86400000)
+    .sort((a, b) => Number(b[1].at) - Number(a[1].at))
+    .slice(0, ROUTES_MAX - 1);
+  const routes = Object.fromEntries([[`${chatId}:${messageId}`, { ...route, at: now }], ...kept]);
+  try {
+    mkdirSync(ROUTES_DIR, { recursive: true });
+    // Write beside and rename — a webhook may read the file while a schedule writes it.
+    const tmp = `${ROUTES_FILE}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(routes));
+    renameSync(tmp, ROUTES_FILE);
+  } catch {
+    // The message went out; without the route its reply is answered by the AI as before.
+  }
+}
+
+/** The route recorded for the message this one replies to, with the reply's text as its argument. */
+function routeFor(chatId, replied, text) {
+  const id = replied?.message_id;
+  if (id == null) return null;
+  const r = loadRoutes()[`${chatId}:${id}`];
+  if (!r || Date.now() - Number(r.at || 0) >= ROUTE_DAYS * 86400000) return null;
+  const route = replyRoute(r);
+  return route ? { module: route.module, action: route.action, args: { [route.param]: text } } : null;
 }
 
 async function handleSendPhoto(token, chatId, data) {
@@ -181,7 +243,10 @@ function handleParseWebhook(data) {
   // that message goes along as a quote.
   const quoted = String(msg.reply_to_message?.text || msg.reply_to_message?.caption || '').trim().slice(0, QUOTE_MAX);
   const prompt = quoted ? `${quoted.split('\n').map(l => `> ${l}`).join('\n')}\n\n${text}` : text;
-  return out(true, null, { proceed: true, prompt, replyArgs: { chatId } });
+  // A reply to a message that named the action answering it goes there without an AI turn; the prompt
+  // stays for when that action fails.
+  const route = routeFor(chatId, msg.reply_to_message, text);
+  return out(true, null, { proceed: true, prompt, replyArgs: { chatId }, ...(route ? { route } : {}) });
 }
 
 /** 텔레그램 서버에 이 인스턴스의 수신 URL 등록. secret 은 선언된 TELEGRAM_WEBHOOK_SECRET —
