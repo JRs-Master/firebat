@@ -22,7 +22,6 @@ pub const VK_IMAGE_QUALITY: &str = "system:image-quality";
 pub const VK_SYSTEM_UI_LANG: &str = "system:ui-lang";
 pub const VK_INTERNAL_MCP_TOKEN: &str = "system:internal-mcp-token";
 pub const VK_INTERNAL_MCP_TOKEN_CREATED: &str = "system:internal-mcp-token-created";
-/// HMAC key behind signed upload addresses (module `upload` declarations). Machine-issued on first use.
 pub const VK_SYSTEM_UPLOAD_SIGNING_KEY: &str = "system:upload-signing-key";
 pub const VK_SYSTEM_SUB_AGENT_ENABLED: &str = "system:llm:sub-agent-enabled";
 pub const VK_SYSTEM_EMBED_CATALOG_PROVIDER: &str = "system:embed:catalog-provider";
@@ -37,7 +36,7 @@ pub const AUTH_SESSION_PREFIX: &str = "auth:session:";
 pub const USER_SECRET_PREFIX: &str = "user:";
 
 /// 메인 LLM 모델 미설정 시 폴백 — settings.rs get_ai_model 기본값 single source.
-pub const DEFAULT_LLM_MODEL_FALLBACK: &str = "claude-sonnet-4-6";
+pub const DEFAULT_LLM_MODEL_FALLBACK: &str = "claude-sonnet-5-6";
 /// 사고 수준 미설정 시 폴백 — settings.rs get_ai_thinking_level 기본값 single source.
 pub const DEFAULT_THINKING_LEVEL: &str = "medium";
 /// 사용자 지시사항 최대 글자 수 — settings.rs + frontend SettingsModal 공통 single source.

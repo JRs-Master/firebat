@@ -22,6 +22,7 @@ export const VK_IMAGE_QUALITY = "system:image-quality";
 export const VK_SYSTEM_UI_LANG = "system:ui-lang";
 export const VK_INTERNAL_MCP_TOKEN = "system:internal-mcp-token";
 export const VK_INTERNAL_MCP_TOKEN_CREATED = "system:internal-mcp-token-created";
+export const VK_SYSTEM_UPLOAD_SIGNING_KEY = "system:upload-signing-key";
 export const VK_SYSTEM_SUB_AGENT_ENABLED = "system:llm:sub-agent-enabled";
 export const VK_SYSTEM_EMBED_CATALOG_PROVIDER = "system:embed:catalog-provider";
 export const VK_SYSTEM_LIBRARY_PARSE_PROVIDER = "system:library:parse-provider";
@@ -35,7 +36,7 @@ export const AUTH_SESSION_PREFIX = "auth:session:";
 export const USER_SECRET_PREFIX = "user:";
 
 /** 메인 LLM 모델 미설정 시 폴백 — settings.rs get_ai_model 기본값 single source. */
-export const DEFAULT_LLM_MODEL_FALLBACK = "claude-sonnet-4-6";
+export const DEFAULT_LLM_MODEL_FALLBACK = "claude-sonnet-5-6";
 /** 사고 수준 미설정 시 폴백 — settings.rs get_ai_thinking_level 기본값 single source. */
 export const DEFAULT_THINKING_LEVEL = "medium";
 /** 사용자 지시사항 최대 글자 수 — settings.rs + frontend SettingsModal 공통 single source. */

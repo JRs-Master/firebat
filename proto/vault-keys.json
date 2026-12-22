@@ -24,6 +24,7 @@
     "VK_SYSTEM_UI_LANG": "system:ui-lang",
     "VK_INTERNAL_MCP_TOKEN": "system:internal-mcp-token",
     "VK_INTERNAL_MCP_TOKEN_CREATED": "system:internal-mcp-token-created",
+    "VK_SYSTEM_UPLOAD_SIGNING_KEY": "system:upload-signing-key",
     "VK_SYSTEM_SUB_AGENT_ENABLED": "system:llm:sub-agent-enabled",
     "VK_SYSTEM_EMBED_CATALOG_PROVIDER": "system:embed:catalog-provider",
     "VK_SYSTEM_LIBRARY_PARSE_PROVIDER": "system:library:parse-provider",
@@ -68,7 +69,7 @@
 
   "defaults": {
     "DEFAULT_LLM_MODEL_FALLBACK": {
-      "value": "claude-sonnet-4-6",
+      "value": "claude-sonnet-5-6",
       "type": "string",
       "doc": "메인 LLM 모델 미설정 시 폴백 — settings.rs get_ai_model 기본값 single source."
     },

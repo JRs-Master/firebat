@@ -171,6 +171,7 @@ fn status_cache() -> &'static tokio::sync::Mutex<StatusCache> {
 }
 
 impl ModuleManager {
+    /// HMAC key behind signed upload addresses (module `upload` declarations). Machine-issued on first use.
     fn upload_signing_key(&self) -> String {
         let key = crate::vault_keys::VK_SYSTEM_UPLOAD_SIGNING_KEY;
         if let Some(v) = self.vault.get_secret(key).filter(|v| !v.is_empty()) {
