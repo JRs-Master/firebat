@@ -1,7 +1,7 @@
 //! Anthropic Messages API — Claude 4 시리즈 (옛 TS anthropic-messages.ts).
 //!
 //! 핵심 features:
-//! - extended thinking (low/medium/high/xhigh/max → budget_tokens 매핑)
+//! - extended thinking (adaptive; low/medium/high/xhigh/max = output_config.effort)
 //! - MCP connector 2025-11-20 (betas + tools.mcp_toolset)
 //! - prompt caching (Vault 토글) — 옛 TS 4-26 설정
 //! - 멀티턴 tool_use / tool_result (tool_use_id + content blocks)
@@ -62,11 +62,11 @@ impl AnthropicMessagesHandler {
         }
     }
 
-    /// Extended thinking 요청 파라미터 주입 — features.extendedThinking 활성 + thinking_level 실 레벨일 때만.
-    /// 4.6+ (Opus 4.6/4.7/4.8·Sonnet 4.6/5·Fable) = **adaptive thinking + output_config.effort**.
-    /// budget_tokens(`{type:enabled}`)는 4.7/4.8/Sonnet5/Fable 에서 400 → adaptive. 레벨(low~max)=effort 1:1.
-    /// **Haiku 4.5 = 적응사고 미지원(문서) → 수동 budget_tokens** (effort 도 미지원). 모델군별 분기.
-    /// temperature 제거(thinking 은 temperature 미지원).
+    /// Puts the picked thinking level on the request — only when the model declares extendedThinking and
+    /// the level is a real one. Every model in models.json takes the same shape: adaptive thinking plus
+    /// `output_config.effort`, the level being the effort. The manual `budget_tokens` shape is gone with
+    /// Haiku 4.5, its last user: it was picked by the id containing "haiku", and Haiku 5.5 answers it
+    /// with a 400. A model that ever needs another shape declares it — the name does not decide.
     fn apply_extended_thinking(
         body: &mut serde_json::Value,
         config: &LlmModelConfig,
@@ -88,43 +88,20 @@ impl AnthropicMessagesHandler {
             }
         };
         let cur = body.get("max_tokens").and_then(|v| v.as_i64()).unwrap_or(0);
-        if config.id.contains("haiku") {
-            // Haiku 4.5 = 적응사고 미지원(문서: 적응 지원목록에 없음, 수동 budget_tokens 만) + effort 미지원(400).
-            // → 수동 확장사고. budget 이 max_tokens 에 포함되므로 출력 여유(+8000) 확보. display 는 기본
-            //   summarized(Claude 4 세대)라 명시 불요 = thinking 그대로 노출.
-            let budget = match level {
-                "low" => 4000,
-                "medium" => 8000,
-                "high" => 16000,
-                "xhigh" => 24000,
-                _ => 32000, // max
-            };
-            body["thinking"] = serde_json::json!({ "type": "enabled", "budget_tokens": budget });
-            let want = opts.max_tokens.or(config.max_output).unwrap_or(0).max(budget + 8000);
-            if cur < want {
-                body["max_tokens"] = serde_json::Value::from(want);
-            }
-        } else {
-            // 4.6+ = adaptive thinking + effort. display:"summarized" 명시 — 4.7/4.8/Sonnet5/Fable 은 display
-            // 기본 "omitted"(thinking 빈 채)라 명시 안 하면 안 보임(4.6/Sonnet4.6 은 기본 summarized = no-op).
-            // budget_tokens 는 4.7+ 400. 레벨(low~max) = effort 1:1.
-            body["thinking"] = serde_json::json!({ "type": "adaptive", "display": "summarized" });
-            if let Some(obj) = body.as_object_mut() {
-                let oc = obj
-                    .entry("output_config")
-                    .or_insert_with(|| serde_json::json!({}));
-                if let Some(oc_map) = oc.as_object_mut() {
-                    oc_map.insert("effort".to_string(), serde_json::Value::from(level));
-                }
-            }
-            // adaptive 는 thinking 예산이 max_tokens 에 안 섞임 → 출력 여유만 보장(최소 16000).
-            let want = opts.max_tokens.or(config.max_output).unwrap_or(16000).max(16000);
-            if cur < want {
-                body["max_tokens"] = serde_json::Value::from(want);
+        // `display` is spelled out: these models omit the thinking text by default, and it would not show.
+        body["thinking"] = serde_json::json!({ "type": "adaptive", "display": "summarized" });
+        if let Some(obj) = body.as_object_mut() {
+            let oc = obj
+                .entry("output_config")
+                .or_insert_with(|| serde_json::json!({}));
+            if let Some(oc_map) = oc.as_object_mut() {
+                oc_map.insert("effort".to_string(), serde_json::Value::from(level));
             }
         }
-        if let Some(obj) = body.as_object_mut() {
-            obj.remove("temperature");
+        // Thinking and the answer share max_tokens — keep room for both.
+        let want = opts.max_tokens.or(config.max_output).unwrap_or(16000).max(16000);
+        if cur < want {
+            body["max_tokens"] = serde_json::Value::from(want);
         }
     }
 
@@ -308,9 +285,7 @@ impl FormatHandler for AnthropicMessagesHandler {
                 }
             }
         }
-        if let Some(t) = opts.temperature {
-            body["temperature"] = serde_json::Value::from(t);
-        }
+        // No sampling parameters: every model in the list answers a temperature of its own choosing with a 400.
         Self::apply_extended_thinking(&mut body, config, opts);
 
         let response = http_client()
@@ -592,13 +567,30 @@ mod thinking_contract_tests {
     #[test]
     fn level_set_uses_adaptive_with_summarized_display() {
         let c = cfg(serde_json::json!({ "kind": "extendedThinking", "levels": levels() }));
-        let mut body = serde_json::json!({ "max_tokens": 4096, "temperature": 0.7 });
+        let mut body = serde_json::json!({ "max_tokens": 4096 });
         let opts = LlmCallOpts { thinking_level: Some("xhigh".to_string()), ..Default::default() };
         AnthropicMessagesHandler::apply_extended_thinking(&mut body, &c, &opts);
         assert_eq!(body["thinking"]["type"], "adaptive");
         // display 기본이 "omitted" 인 세대(Opus 5/4.8/4.7·Sonnet 5·Fable)에서 사고가 안 보이는 것 방지.
         assert_eq!(body["thinking"]["display"], "summarized");
         assert_eq!(body["output_config"]["effort"], "xhigh");
-        assert!(body.get("temperature").is_none(), "thinking 은 sampling 파라미터와 공존 불가");
+    }
+
+    #[test]
+    fn haiku_takes_the_same_shape_as_the_rest() {
+        // Haiku 5.5 answers `budget_tokens` with a 400; the branch that sent it matched on the id.
+        let mut c = cfg(serde_json::json!({
+            "kind": "extendedThinking", "levels": levels(),
+            "onWhenOmitted": true, "disableMaxEffort": "high"
+        }));
+        c.id = "claude-haiku-5-5".to_string();
+        for level in ["low", "medium", "high", "xhigh", "max"] {
+            let mut body = serde_json::json!({ "max_tokens": 4096 });
+            let opts = LlmCallOpts { thinking_level: Some(level.to_string()), ..Default::default() };
+            AnthropicMessagesHandler::apply_extended_thinking(&mut body, &c, &opts);
+            assert_eq!(body["thinking"]["type"], "adaptive");
+            assert!(body["thinking"].get("budget_tokens").is_none());
+            assert_eq!(body["output_config"]["effort"], level);
+        }
     }
 }
