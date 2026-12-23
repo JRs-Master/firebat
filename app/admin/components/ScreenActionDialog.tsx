@@ -80,8 +80,8 @@ export function ScreenActionDialog({
       const placed = res.data?.placed;
       setResult(
         typeof placed === 'number' && placed > 0
-          ? `주문 ${placed}건을 냈습니다. 체결은 정산이 확정합니다.`
-          : '반영했습니다.',
+          ? `주문 ${placed}건을 냈습니다. 체결 여부는 잠시 후 확인됩니다.`
+          : '적용했습니다.',
       );
       onDone();
     } catch (e) {
@@ -167,7 +167,7 @@ export function ScreenActionDialog({
             <button
               onClick={run}
               disabled={running || missing.length > 0}
-              title={missing.length ? `${missing.join(', ')} 을 입력해 주십시오.` : undefined}
+              title={missing.length ? `${missing.join(', ')} 항목을 입력해 주세요.` : undefined}
               className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-[12px] font-bold text-white disabled:opacity-50 ${
                 spec.real ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'
               }`}

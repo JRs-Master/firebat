@@ -16,7 +16,7 @@
       "key": "fontPath",
       "type": "text",
       "label": "한글 폰트 경로",
-      "description": "텍스트 렌더에 쓸 TTF/TTC 경로입니다. 비워 두면 시스템에서 나눔고딕·Noto CJK·맑은고딕 순으로 찾습니다. 한글 폰트가 없으면 한글이 든 씬은 명시 에러로 거부됩니다 (Debian/Ubuntu: apt install fonts-nanum)."
+      "description": "글자를 그릴 때 사용할 폰트 파일(TTF, TTC)의 경로입니다. 비워 두면 시스템에서 나눔고딕, Noto CJK, 맑은고딕 순으로 찾습니다. 한글 폰트가 없으면 한글이 들어간 장면은 만들 수 없습니다(Debian/Ubuntu: apt install fonts-nanum)."
     }
   ],
   "actionCatalog": {

@@ -45,7 +45,7 @@ export class BlockErrorBoundary extends Component<Props, State> {
       <div className="border border-amber-200 bg-amber-50 rounded-lg px-3 py-2 text-[12px] text-amber-800 flex items-start gap-2">
         <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
         <div className="flex-1 min-w-0">
-          <div className="font-bold">이 항목 표시 중 문제 발생</div>
+          <div className="font-bold">이 항목을 표시하지 못했습니다</div>
           <div className="text-[11px] text-amber-700 mt-0.5 break-words">
             {this.props.label ? `${this.props.label} — ` : ''}
             {this.state.error.message || String(this.state.error)}

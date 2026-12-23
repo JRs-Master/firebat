@@ -676,7 +676,7 @@ export function Sidebar({
         ? (res.data.notes as unknown[]).filter((n): n is string => typeof n === 'string')
         : [];
       if (notes.length > 0) {
-        await alertDialog({ title: `${label} 내보내기 완료 — 일부 블록 제외`, message: notes.join('\n') });
+        await alertDialog({ title: `${label} 내보내기 완료 (일부 블록 제외)`, message: notes.join('\n') });
       }
     } catch (e: any) {
       await alertDialog({ title: `${label} 내보내기 실패`, message: e?.message ?? String(e), danger: true });
@@ -1440,7 +1440,7 @@ export function Sidebar({
                         liveMessages={conv.id === activeConvId ? activeMessages : undefined}
                         hubShareContext={hubShareContext}
                       />
-                      <Tooltip label="Recall 에 정리하기 (entity / fact / event 추출)">
+                      <Tooltip label="리콜에 정리하기 (대상, 사실, 사건 추출)">
                         <button
                           onClick={async (e) => {
                             e.stopPropagation();
@@ -1456,7 +1456,7 @@ export function Sidebar({
                               }
                               const s = data.saved!;
                               const lines = [
-                                `엔티티 ${s.entities.length}개`,
+                                `대상 ${s.entities.length}개`,
                                 `사실 ${s.facts.length}개`,
                                 `사건 ${s.events.length}개`,
                               ];
@@ -1467,7 +1467,7 @@ export function Sidebar({
                             }
                           }}
                           className="p-1 text-slate-400 hover:text-purple-600 hover:bg-purple-50 active:bg-purple-100 rounded transition-colors"
-                          aria-label="Recall 에 정리하기"
+                          aria-label="리콜에 정리하기"
                         >
                           <Sparkles size={11} />
                         </button>
@@ -1512,7 +1512,7 @@ export function Sidebar({
                     </button>
                   )}
                   {trashConvs.length === 0 && (
-                    <p className="text-[11px] text-slate-400 text-center py-3">휴지통이 비어있습니다.</p>
+                    <p className="text-[11px] text-slate-400 text-center py-3">휴지통이 비어 있습니다.</p>
                   )}
                   {trashConvs.map(conv => (
                     <div
@@ -1587,7 +1587,7 @@ export function Sidebar({
               <p className="text-[11px] text-slate-500 mt-0.5">
                 {renameTarget.type === 'page'
                   ? `현재: /${renameTarget.current}`
-                  : `현재 프로젝트: ${renameTarget.current} — 소속 페이지 slug 전부 일괄 변경`}
+                  : `현재 프로젝트: ${renameTarget.current} (소속 페이지의 주소도 함께 바뀝니다)`}
               </p>
             </div>
             <div className="px-5 py-4 flex flex-col gap-3">
@@ -1605,12 +1605,12 @@ export function Sidebar({
               />
               <label className="flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer" htmlFor={renameSetRedirectId}>
                 <input type="checkbox" checked={renameSetRedirect} onChange={e => setRenameSetRedirect(e.target.checked)} disabled={renaming} name="renameSetRedirect" autoComplete="off" id={renameSetRedirectId} />
-                <span>구 URL → 새 URL 리디렉트 등록 (권장, 외부 공유된 링크 유지)</span>
+                <span>기존 주소로 들어와도 새 주소로 연결 (권장)</span>
               </label>
               <p className="text-[10px] text-slate-400">
                 {renameTarget.type === 'page'
-                  ? 'slug 는 kebab-case + 슬래시 중첩 허용. 공백/선행후행슬래시/연속슬래시 금지.'
-                  : '소속 페이지의 slug 첫 세그먼트가 일괄 교체됩니다. 모듈 폴더명은 영향 받지 않음.'}
+                  ? '영문 소문자, 숫자, 하이픈(-), 슬래시(/)를 사용할 수 있습니다. 공백은 쓸 수 없고, 슬래시는 맨 앞이나 맨 뒤, 연속으로 쓸 수 없습니다.'
+                  : '소속 페이지 주소의 앞부분이 모두 바뀝니다. 모듈 폴더 이름은 바뀌지 않습니다.'}
               </p>
             </div>
             <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">

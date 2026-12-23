@@ -219,7 +219,7 @@ export function CronPanel({
   });
 
   const handleCancel = async (jobId: string) => {
-    if (!await confirmDialog({ title: '잡 해제', message: `잡 "${jobId}"을(를) 해제하시겠습니까?`, danger: true, okLabel: '해제' })) return;
+    if (!await confirmDialog({ title: '스케줄 해제', message: `"${jobId}" 스케줄을 해제하시겠습니까?`, danger: true, okLabel: '해제' })) return;
     setCancelling(jobId);
     try {
       await backend.cancel(jobId);
@@ -242,7 +242,7 @@ export function CronPanel({
   };
 
   const handleClearLogs = async () => {
-    if (!await confirmDialog({ title: '로그 삭제', message: '실행 로그를 전부 삭제하시겠습니까?', danger: true, okLabel: '삭제' })) return;
+    if (!await confirmDialog({ title: '로그 삭제', message: '실행 로그를 모두 삭제하시겠습니까?', danger: true, okLabel: '삭제' })) return;
     await apiDelete('/api/cron?logs=clear', { category: 'cron' });
     invalidateCron();
   };
@@ -379,7 +379,7 @@ export function CronPanel({
       return label;
     }
     if (job.mode === 'once' && job.runAt) return formatTime(job.runAt);
-    if (job.mode === 'delay') return '지연 실행 대기중';
+    if (job.mode === 'delay') return '지연 실행 대기 중';
     return job.mode;
   };
 
@@ -396,7 +396,7 @@ export function CronPanel({
       </div>
 
       {jobs.length === 0 ? (
-        <p className="px-3 pb-2 text-[11px] text-slate-400 italic">등록된 잡 없음</p>
+        <p className="px-3 pb-2 text-[11px] text-slate-400 italic">등록된 스케줄이 없습니다</p>
       ) : (
         <div className="pb-2 px-2 space-y-0.5">
           {(() => {
@@ -741,20 +741,20 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
       if (!t) return undefined;
       try { return JSON.parse(t); }
       catch (e: any) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${label} JSON 파싱 실패: ${e.message}` });
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${label} JSON 형식 오류: ${e.message}` });
         return z.NEVER;
       }
     });
 
   const scheduleSchema = z.object({
-    jobId: z.string().min(1, '잡 ID가 없습니다.'),
+    jobId: z.string().min(1, '스케줄 ID가 없습니다.'),
     executionMode: z.enum(['pipeline', 'agent']),
     agentPrompt: z.string(),
     runWhen: jsonField('runWhen'),
     retry: jsonField('retry'),
     notify: jsonField('notify'),
   }).refine((v) => v.executionMode !== 'agent' || v.agentPrompt.trim().length > 0, {
-    message: 'agent 모드는 agentPrompt 필수입니다.',
+    message: 'AI 에이전트 모드에는 프롬프트가 필요합니다.',
     path: ['agentPrompt'],
   });
 
@@ -867,7 +867,7 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
 
           {isSystem && (
             <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-500">
-              시스템 스케줄입니다. 실행 주기만 변경할 수 있어요.
+              시스템 스케줄입니다. 실행 주기만 변경할 수 있습니다.
             </div>
           )}
           {/* 실행 방식 — 시스템 스케줄은 항상 반복(cron)이라 숨김 */}
@@ -920,7 +920,7 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
                     <p>형식: 분(0-59) 시(0-23) 일(1-31) 월(1-12) 요일(0-6, 0=일)</p>
                     <p>* = 매번 · */N = N마다 · 1,3,5 = 특정 값</p>
                     <p>0 9 * * * = 매일 9시 · 0 9 * * 1-5 = 평일 9시 · */30 * * * * = 30분마다</p>
-                    <p>| 로 여러 시각 병기 = 잡 하나 (0 2 * * * | 55 16 * * * → 매일 2:00·16:55)</p>
+                    <p>| 로 나누면 여러 시각에 실행 (0 2 * * * | 55 16 * * * → 매일 2:00·16:55)</p>
                   </div>
                 </div>
               ) : (
@@ -981,7 +981,7 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
                           + 시간 추가
                         </button>
                         {freqTimes.length > 1 && (
-                          <span className="text-[10px] text-slate-400">하루 {freqTimes.length}회 · 잡 하나로 실행</span>
+                          <span className="text-[10px] text-slate-400">하루 {freqTimes.length}회 실행</span>
                         )}
                       </div>
                     </div>
@@ -1007,7 +1007,7 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
                 name="zone" id={zoneSelectId}
               >
                 {!zoneChoice && <option value="">설정 시간대</option>}
-                <option value="auto">설정 시간대를 따름 — 설정을 바꾸면 같이 바뀜</option>
+                <option value="auto">설정한 시간대 사용 (설정을 바꾸면 함께 바뀜)</option>
                 {zoneChoice && zoneChoice !== 'auto' && !TIMEZONE_OPTIONS.some(o => o.value === zoneChoice) && (
                   <option value={zoneChoice}>{zoneChoice}</option>
                 )}
@@ -1049,7 +1049,7 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
                 <label className="text-[11px] font-semibold text-slate-500" htmlFor={endAtId}>종료 시각</label>
                 <label className="flex items-center gap-1 cursor-pointer">
                   <input type="checkbox" checked={permanent} onChange={e => setPermanent(e.target.checked)}
-                    className="w-3 h-3 rounded border-slate-300" name="permanent" autoComplete="off" id={permanentId} aria-label="종료 시각 영구" />
+                    className="w-3 h-3 rounded border-slate-300" name="permanent" autoComplete="off" id={permanentId} aria-label="종료 시각 없음" />
                   <span className="text-[10px] text-slate-400">영구</span>
                 </label>
               </div>
@@ -1074,7 +1074,7 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
           <label className="flex items-center gap-2 cursor-pointer">
             <input type="checkbox" checked={showInCalendar} onChange={e => setShowInCalendar(e.target.checked)}
               className="w-3.5 h-3.5 rounded border-slate-300" name="showInCalendar" autoComplete="off" aria-label="캘린더에 표시" />
-            <span className="text-[11px] text-slate-600">캘린더에 표시 <span className="text-slate-400">— 이 스케줄의 일정·실행기록을 캘린더에 표시</span></span>
+            <span className="text-[11px] text-slate-600">캘린더에 표시 <span className="text-slate-400">— 이 스케줄의 일정과 실행 기록을 캘린더에 표시</span></span>
           </label>
 
           {/* 실행 모드 + 고급 — 시스템 스케줄은 숨김(주기만 편집) */}
@@ -1100,7 +1100,7 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
             </div>
             {executionMode === 'pipeline' ? (
               <>
-                <p className="text-[10px] text-slate-400 mt-1.5">미리 짠 step 흐름 결정적 실행 (싸고 결정적). 단순 시세·알림에 사용.</p>
+                <p className="text-[10px] text-slate-400 mt-1.5">정해 둔 단계를 순서대로 실행합니다. 비용이 적게 들어 시세 조회나 알림에 적합합니다.</p>
                 {Array.isArray(job?.pipeline) && job.pipeline.length > 0 && (
                   <div className="mt-1.5 space-y-1 max-h-52 overflow-y-auto scrollbar-thin">
                     {job.pipeline.map((s: any, i: number) => {
@@ -1129,17 +1129,17 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
               </>
             ) : (
               <div className="mt-1.5 space-y-1">
-                <p className="text-[10px] text-slate-400">트리거마다 AI Function Calling 사이클로 실행. 도구 자유 사용·검증·콘텐츠 생성 가능 (비용 ↑). 블로그·리포트·일정 정리에 사용.</p>
-                <label htmlFor={agentPromptId} className="sr-only">AI Agent 프롬프트</label>
+                <p className="text-[10px] text-slate-400">실행할 때마다 AI가 필요한 도구를 골라 작업합니다. 비용이 더 들며 블로그 글, 보고서, 일정 정리에 적합합니다.</p>
+                <label htmlFor={agentPromptId} className="sr-only">AI 에이전트 프롬프트</label>
                 <textarea
                   value={agentPrompt}
                   onChange={e => setAgentPrompt(e.target.value)}
                   rows={6}
-                  placeholder={'예: "이번 주 주제 리서치 + sysmod 데이터 수집 + 페이지 발행 + 텔레그램 알림. 출처·시점 명시, 과거·미래 분간, hallucinate 금지."'}
-                  aria-label="AI Agent 프롬프트"
+                  placeholder={'예: "이번 주 주제 리서치 + 모듈로 자료 수집 + 페이지 발행 + 텔레그램 알림. 출처와 시점을 적고, 확인된 내용만 쓸 것."'}
+                  aria-label="AI 에이전트 프롬프트"
                   className="w-full px-3 py-2 text-[11px] border border-slate-300 rounded-lg outline-none focus:border-blue-400 resize-y font-mono" name="agentPrompt" autoComplete="off" id={agentPromptId}
                 />
-                <p className="text-[10px] text-slate-400">트리거 시 AI 가 user message 로 받음. 잡 목적·필요 데이터·출력 형식·알림 명시.</p>
+                <p className="text-[10px] text-slate-400">실행할 때 AI에게 전달됩니다. 목적, 필요한 자료, 출력 형식, 알림 방법을 적어 주세요.</p>
               </div>
             )}
           </div>
@@ -1160,14 +1160,14 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
                 {/* oneShot */}
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={oneShot} onChange={e => setOneShot(e.target.checked)}
-                    className="w-3.5 h-3.5 rounded border-slate-300" name="oneShot" autoComplete="off" id={oneShotId} aria-label="oneShot — 첫 성공 시 자동 취소" />
-                  <span className="text-[11px] text-slate-600">oneShot — 첫 성공 시 자동 취소</span>
+                    className="w-3.5 h-3.5 rounded border-slate-300" name="oneShot" autoComplete="off" id={oneShotId} aria-label="oneShot — 한 번 성공하면 자동 해제" />
+                  <span className="text-[11px] text-slate-600">oneShot — 한 번 성공하면 자동 해제</span>
                 </label>
 
                 {/* runWhen */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-slate-500">runWhen <span className="text-slate-400 font-normal">— 발화 전 조건 체크 (휴장·가드)</span></label>
+                    <label className="text-[11px] font-semibold text-slate-500">runWhen <span className="text-slate-400 font-normal">— 실행 전 조건 확인 (휴장일 등)</span></label>
                     {runWhenText && <button onClick={() => setRunWhenText('')} type="button" className="text-[10px] text-slate-400 hover:text-red-500 transition-colors">제거</button>}
                   </div>
                   <textarea value={runWhenText} onChange={e => setRunWhenText(e.target.value)}
@@ -1180,20 +1180,20 @@ export function ScheduleModal({ job, hubContext, onClose, onSaved, onDelete }: {
                 {/* retry */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-slate-500">retry <span className="text-slate-400 font-normal">— 멱등 도구만 (매수 등 부작용 도구는 금지)</span></label>
+                    <label className="text-[11px] font-semibold text-slate-500">retry <span className="text-slate-400 font-normal">— 여러 번 실행해도 되는 작업에만 사용 (매수 주문 등에는 사용 금지)</span></label>
                     {retryText && <button onClick={() => setRetryText('')} type="button" className="text-[10px] text-slate-400 hover:text-red-500 transition-colors">제거</button>}
                   </div>
                   <textarea value={retryText} onChange={e => setRetryText(e.target.value)}
                     placeholder={'{ "count": 3, "delayMs": 30000 }'}
                     rows={2}
-                    aria-label="retry 정책"
+                    aria-label="재시도 설정"
                     className="w-full px-3 py-2 text-[11px] font-mono border border-slate-300 rounded-lg outline-none focus:border-blue-400 resize-y" name="retryText" autoComplete="off" id={retryTextId} />
                 </div>
 
                 {/* notify */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-slate-500">notify <span className="text-slate-400 font-normal">— 결과 알림 hook (pipeline 외부 처리)</span></label>
+                    <label className="text-[11px] font-semibold text-slate-500">notify <span className="text-slate-400 font-normal">— 실행 결과 알림</span></label>
                     {notifyText && <button onClick={() => setNotifyText('')} type="button" className="text-[10px] text-slate-400 hover:text-red-500 transition-colors">제거</button>}
                   </div>
                   <textarea value={notifyText} onChange={e => setNotifyText(e.target.value)}

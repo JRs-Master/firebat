@@ -5,7 +5,7 @@ import { codeAssist } from '../../../../lib/api-gen/ai';
 export const POST = withAuth(async (req: NextRequest) => {
   const { code, language, instruction, selectedCode, config } = await req.json();
   if (!instruction?.trim()) {
-    return NextResponse.json({ success: false, error: '지시사항을 입력해주세요.' }, { status: 400 });
+    return NextResponse.json({ success: false, error: '지시사항을 입력해 주세요.' }, { status: 400 });
   }
 
   const promptPayload = JSON.stringify({ code, language, instruction, selectedCode });

@@ -142,7 +142,7 @@ export function LibraryReferenceDetail({
 
   const handleDelete = useCallback(async (src: LibrarySourcePb) => {
     const ok = await confirmDialog({
-      title: 'Source 삭제',
+      title: '자료 삭제',
       message: `"${src.name}" 을 삭제하시겠습니까?`,
       okLabel: '삭제',
       danger: true,
@@ -159,11 +159,11 @@ export function LibraryReferenceDetail({
   // 보관 원본으로 재파싱 — 같은 source id 유지, 청크 교체. 프로바이더 선택(none/solar/gemini).
   // 원본 파일 없으면 backend 가 "원본 파일이 서버에 없습니다 — 재업로드" 에러 반환 (옛 자료 / 삭제 케이스).
   const handleReextract = useCallback(async (src: LibrarySourcePb, provider: 'none' | 'solar' | 'gemini') => {
-    const providerLabel = provider === 'solar' ? 'Solar Document Parse' : provider === 'gemini' ? 'Gemini' : '로컬 추출';
+    const providerLabel = provider === 'solar' ? 'Solar Document Parse' : provider === 'gemini' ? 'Gemini' : '서버에서 추출';
     const ok = await confirmDialog({
-      title: '재파싱',
-      message: `"${src.name}" 을 보관된 원본으로 다시 파싱합니다 — ${providerLabel}. 기존 청크가 새로 교체됩니다.`,
-      okLabel: '재파싱',
+      title: '다시 추출',
+      message: `"${src.name}" 자료를 보관된 원본에서 다시 추출합니다(${providerLabel}). 기존 내용은 새로 추출한 내용으로 바뀝니다.`,
+      okLabel: '다시 추출',
     });
     if (!ok) return;
     setReextractingId(src.id);
@@ -179,7 +179,7 @@ export function LibraryReferenceDetail({
         // 문구 = 백엔드(grpc/library.rs reextract) 와의 계약 문자열.
         const re = await confirmDialog({
           title: '원본 파일 없음',
-          message: `"${src.name}" 의 원본이 서버에 보관되어 있지 않습니다. 파일을 다시 업로드하면 같은 자료로 재파싱합니다.`,
+          message: `"${src.name}" 의 원본이 서버에 보관되어 있지 않습니다. 파일을 다시 업로드하면 같은 자료로 다시 추출합니다.`,
           okLabel: '파일 다시 업로드',
         });
         if (re) {
@@ -187,10 +187,10 @@ export function LibraryReferenceDetail({
           reattachInputRef.current?.click();
         }
       } else {
-        await alertDialog({ title: '재파싱 실패', message: res.error ?? '오류가 발생했습니다.', danger: true });
+        await alertDialog({ title: '다시 추출하지 못했습니다', message: res.error ?? '오류가 발생했습니다.', danger: true });
       }
     } catch (e) {
-      await alertDialog({ title: '재파싱 실패', message: String(e), danger: true });
+      await alertDialog({ title: '다시 추출하지 못했습니다', message: String(e), danger: true });
     } finally {
       setReextractingId(null);
     }
@@ -223,12 +223,12 @@ export function LibraryReferenceDetail({
       const res = await fetch('/api/library/upload-and-extract', { method: 'POST', body: fd });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
-        await alertDialog({ title: '재파싱 실패', message: json?.error ?? `HTTP ${res.status}`, danger: true });
+        await alertDialog({ title: '다시 추출하지 못했습니다', message: json?.error ?? `HTTP ${res.status}`, danger: true });
         return;
       }
       await loadSources();
     } catch (err) {
-      await alertDialog({ title: '재파싱 실패', message: String(err), danger: true });
+      await alertDialog({ title: '다시 추출하지 못했습니다', message: String(err), danger: true });
     } finally {
       setReextractingId(null);
     }
@@ -283,7 +283,7 @@ export function LibraryReferenceDetail({
     // 이미지 — 텍스트 레이어가 없어 Gemini vision 으로만 추출. 키 없으면 차단.
     const isImage = IMAGE_EXTS.includes(sourceType);
     if (isImage && !geminiKeyAvailable) {
-      await alertDialog({ title: '추출 불가', message: '이미지 추출은 Gemini 키가 필요합니다. 설정 > 시크릿 탭에서 등록해 주세요.', danger: true });
+      await alertDialog({ title: '추출 불가', message: '이미지에서 글자를 추출하려면 Gemini 키가 필요합니다. 설정 → 시크릿에서 등록해 주세요.', danger: true });
       return;
     }
 
@@ -459,16 +459,16 @@ export function LibraryReferenceDetail({
                 {pickedFile && IMAGE_EXTS.includes(extOf(pickedFile.name)) && (
                   <div className="p-2 rounded-lg bg-indigo-50/50 border border-indigo-100">
                     {geminiKeyAvailable ? (
-                      <p className="text-[10px] text-slate-600">이미지는 Gemini 비전으로 텍스트·수식을 추출합니다.</p>
+                      <p className="text-[10px] text-slate-600">이미지의 글자와 수식은 Gemini로 추출합니다.</p>
                     ) : (
-                      <p className="text-[10px] text-amber-600">이미지 추출은 Gemini(Google AI Studio) 키가 필요합니다. 설정 → 시크릿에서 등록해 주세요.</p>
+                      <p className="text-[10px] text-amber-600">이미지에서 글자를 추출하려면 Gemini(Google AI Studio) 키가 필요합니다. 설정 → 시크릿에서 등록해 주세요.</p>
                     )}
                   </div>
                 )}
                 {/* 파싱 프로바이더 — 이미지 외 파일. 기본값 = 설정(assistant 탭), 업로드마다 개별 선택. */}
                 {!hubContext && pickedFile && !IMAGE_EXTS.includes(extOf(pickedFile.name)) && (
                   <div className="flex flex-col gap-1 p-2 rounded-lg bg-indigo-50/50 border border-indigo-100">
-                    <span className="text-[11px] font-bold text-slate-700">파싱 방식</span>
+                    <span className="text-[11px] font-bold text-slate-700">추출 방식</span>
                     <select
                       value={parseProvider}
                       onChange={e => setParseProvider(e.target.value as 'none' | 'solar' | 'gemini')}
@@ -476,7 +476,7 @@ export function LibraryReferenceDetail({
                       name="parseProvider"
                     >
                       {/* 라벨 = 정식 이름만, 설명 없음 (2026-07-13 사용자). 비활성 사유 = title. */}
-                      <option value="none">로컬 추출</option>
+                      <option value="none">서버에서 추출</option>
                       <option value="solar" disabled={!upstageKeyAvailable} title={!upstageKeyAvailable ? 'Upstage 키 필요' : undefined}>
                         Solar Document Parse
                       </option>
@@ -498,7 +498,7 @@ export function LibraryReferenceDetail({
                   className="px-3 py-1.5 text-[12px] font-bold text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:bg-slate-300 flex items-center justify-center gap-1"
                 >
                   {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-                  {busy ? '업로드 중...' : '업로드 + 임베딩'}
+                  {busy ? '업로드 중...' : '업로드'}
                 </button>
               </div>
             ) : (
@@ -522,7 +522,7 @@ export function LibraryReferenceDetail({
                     id={textBodyId}
                     value={textBody}
                     onChange={e => setTextBody(e.target.value)}
-                    placeholder="자료 본문을 붙여넣어 주세요."
+                    placeholder="자료 본문을 붙여 넣어 주세요."
                     rows={6}
                     className="w-full px-2 py-1.5 text-[12px] border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
                     name="textBody"
@@ -534,7 +534,7 @@ export function LibraryReferenceDetail({
                   className="px-3 py-1.5 text-[12px] font-bold text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:bg-slate-300 flex items-center justify-center gap-1"
                 >
                   {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
-                  {busy ? '저장 중...' : '저장 + 임베딩'}
+                  {busy ? '저장 중...' : '저장'}
                 </button>
               </div>
             )}
@@ -550,7 +550,7 @@ export function LibraryReferenceDetail({
           </div>
         ) : sources.length === 0 ? (
           <p className="text-[12px] text-slate-400 italic text-center py-8 px-3">
-            Source 가 없습니다.<br />
+            자료가 없습니다.<br />
             위 업로드 버튼으로 자료를 추가해 주세요.
           </p>
         ) : (
@@ -568,7 +568,7 @@ export function LibraryReferenceDetail({
                     <>
                       {/* 재파싱 메뉴 — 파일 기반 source(원본 보관분)만. 프로바이더 선택(기본/Solar/Gemini). */}
                       {!hubContext && src.sourceType !== 'text' && src.sourceType !== 'url' && (
-                        <Tooltip label="재파싱">
+                        <Tooltip label="다시 추출">
                           <button
                             ref={reparseMenuId === src.id ? reparseTriggerRef : undefined}
                             onClick={() => setReparseMenuId(prev => (prev === src.id ? null : src.id))}
@@ -586,7 +586,7 @@ export function LibraryReferenceDetail({
                               onClick={() => { setReparseMenuId(null); handleReextract(src, 'none'); }}
                               className="w-full text-left px-3 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50"
                             >
-                              로컬 추출
+                              서버에서 추출
                             </button>
                           )}
                           <button

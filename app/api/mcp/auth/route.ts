@@ -101,20 +101,20 @@ export const POST = withAuth(async (req: NextRequest) => {
   if (!getFs().existsSync(keysPath)) {
     return NextResponse.json({
       success: false,
-      error: `OAuth 키 파일을 찾을 수 없습니다: ${keysPath}\n\nGoogle Cloud Console에서 OAuth 클라이언트 ID(웹 애플리케이션)를 만들고 JSON을 다운받아 위 경로에 배치하세요.`,
+      error: `OAuth 키 파일을 찾을 수 없습니다: ${keysPath}\n\nGoogle Cloud Console에서 OAuth 클라이언트 ID(웹 애플리케이션)를 만들고 JSON 파일을 내려받아 위 경로에 넣어 주세요.`,
     }, { status: 400 });
   }
 
   const keys = readOAuthKeys();
   if (!keys) {
-    return NextResponse.json({ success: false, error: 'OAuth 키 파일 파싱 실패. web 또는 installed 필드가 필요합니다.' }, { status: 400 });
+    return NextResponse.json({ success: false, error: 'OAuth 키 파일의 형식이 올바르지 않습니다. web 또는 installed 항목이 필요합니다.' }, { status: 400 });
   }
 
   if (getFs().existsSync(service.credentialsPath)) {
     return NextResponse.json({
       success: true,
       alreadyAuthenticated: true,
-      message: '이미 인증된 credentials가 존재합니다. 재인증하려면 기존 credentials를 삭제하세요.',
+      message: '이미 인증되어 있습니다. 다시 인증하려면 기존 인증 정보를 삭제해 주세요.',
     });
   }
 
@@ -155,5 +155,5 @@ export const DELETE = withAuth(async (req: NextRequest) => {
     if (f.existsSync(p)) f.unlinkSync(p);
   }
 
-  return NextResponse.json({ success: true, message: 'credentials 삭제됨. 재인증 가능.' });
+  return NextResponse.json({ success: true, message: '인증 정보를 삭제했습니다. 다시 인증할 수 있습니다.' });
 });

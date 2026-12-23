@@ -77,15 +77,15 @@ export async function PATCH(req: NextRequest) {
 
   // argon2 hash 검증 — Rust verifyAdminPassword RPC 가 hash vs plain 비교.
   if (!currentPassword) {
-    return NextResponse.json({ success: false, error: '현재 비밀번호가 틀렸습니다.' }, { status: 401 });
+    return NextResponse.json({ success: false, error: '현재 비밀번호가 올바르지 않습니다.' }, { status: 401 });
   }
   const verifyRes = await verifyAdminPassword({ password: currentPassword });
   const isValid = verifyRes.ok && verifyRes.data === true;
   if (!isValid) {
-    return NextResponse.json({ success: false, error: '현재 비밀번호가 틀렸습니다.' }, { status: 401 });
+    return NextResponse.json({ success: false, error: '현재 비밀번호가 올바르지 않습니다.' }, { status: 401 });
   }
   if (!newId?.trim() && !newPassword?.trim()) {
-    return NextResponse.json({ success: false, error: '변경할 ID 또는 비밀번호를 입력해주세요.' }, { status: 400 });
+    return NextResponse.json({ success: false, error: '변경할 ID 또는 비밀번호를 입력해 주세요.' }, { status: 400 });
   }
 
   // 비번 정책 검증 — Rust validatePasswordPolicy single source.

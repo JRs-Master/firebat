@@ -19,7 +19,7 @@ export async function GET(
   const config = getOAuthProvider(providerId);
   if (!config) {
     return NextResponse.json(
-      { success: false, error: `미등록 OAuth provider: ${providerId}` },
+      { success: false, error: `등록되지 않은 연동 서비스: ${providerId}` },
       { status: 404 },
     );
   }
@@ -27,7 +27,7 @@ export async function GET(
   const apiKeyRes = await getUserSecret({ name: config.apiKeyVaultKey });
   if (!apiKeyRes.ok || !apiKeyRes.data) {
     return NextResponse.json(
-      { success: false, error: `${config.apiKeyVaultKey}를 먼저 API 키 설정에서 등록해주세요.` },
+      { success: false, error: `${config.apiKeyVaultKey}를 먼저 API 키 설정에서 등록해 주세요.` },
       { status: 400 },
     );
   }

@@ -243,8 +243,8 @@ export function EntitiesPanel({
 
   const handleDelete = async (entity: Entity) => {
     const ok = await confirmDialog({
-      title: '엔티티 삭제',
-      message: `"${entity.name}" 와 관련 fact ${entity.factCount ?? 0}개 모두 삭제됩니다. 계속하시겠습니까?`,
+      title: '대상 삭제',
+      message: `"${entity.name}" 대상과 관련된 사실 ${entity.factCount ?? 0}개가 모두 삭제됩니다. 계속하시겠습니까?`,
       okLabel: '삭제',
       cancelLabel: '취소',
       danger: true,
@@ -270,7 +270,7 @@ export function EntitiesPanel({
       {stats && (
         <div className="grid grid-cols-3 gap-1 px-2 pt-2 pb-1.5">
           <div className="bg-blue-50 border border-blue-100 rounded px-1.5 py-1 text-center">
-            <div className="text-[9px] text-blue-600 font-bold">엔티티</div>
+            <div className="text-[9px] text-blue-600 font-bold">대상</div>
             <div className="text-[14px] text-blue-700 font-extrabold tabular-nums">{stats.entities.total}</div>
           </div>
           <div className="bg-purple-50 border border-purple-100 rounded px-1.5 py-1 text-center">
@@ -292,7 +292,7 @@ export function EntitiesPanel({
             subTab === 'entities' ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'
           }`}
         >
-          <Network size={11} /> 엔티티
+          <Network size={11} /> 대상
         </button>
         {/* Events (episodic) — shared by admin and hub (owner-scoped). hub isolates via events/delete-event ops. */}
         <button
@@ -313,13 +313,13 @@ export function EntitiesPanel({
       <div className="px-2 py-2 border-b border-slate-200/80 flex items-center gap-1">
         <div className="flex-1 relative">
           <Search size={11} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-          <label htmlFor={entitySearchId} className="sr-only">엔티티 검색</label>
+          <label htmlFor={entitySearchId} className="sr-only">대상 검색</label>
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="검색 (자연어 OK)"
-            aria-label="엔티티 검색"
+            placeholder="검색어 또는 문장으로 검색"
+            aria-label="대상 검색"
             className="w-full pl-6 pr-2 py-1.5 text-[11px] border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500" name="entitySearch" autoComplete="off" id={entitySearchId}
           />
         </div>
@@ -336,10 +336,10 @@ export function EntitiesPanel({
       {/* List */}
       <div className="flex-1 overflow-y-auto overscroll-contain">
         {loading && entities.length === 0 ? (
-          <p className="px-3 py-4 text-[11px] text-slate-400">로드 중...</p>
+          <p className="px-3 py-4 text-[11px] text-slate-400">불러오는 중...</p>
         ) : entities.length === 0 ? (
           <p className="px-3 py-4 text-[11px] text-slate-400 italic">
-            {query ? '매칭 없음' : '등록된 엔티티 없음. + 버튼으로 추가'}
+            {query ? '검색 결과가 없습니다' : '등록된 대상이 없습니다. + 버튼으로 추가해 주세요'}
           </p>
         ) : (
           <RowActions>
@@ -543,7 +543,7 @@ function EventsPanel({ hubContext, onMutate }: { hubContext?: EntitiesHubContext
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value)}
           placeholder="type"
-          aria-label="type 필터"
+          aria-label="종류 선택"
           className="w-20 px-2 py-1.5 text-[11px] border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500" name="typeFilter" autoComplete="off" id={typeFilterId}
         />
       </div>
@@ -551,9 +551,9 @@ function EventsPanel({ hubContext, onMutate }: { hubContext?: EntitiesHubContext
       {/* List */}
       <div className="flex-1 overflow-y-auto overscroll-contain">
         {loading && events.length === 0 ? (
-          <p className="px-3 py-4 text-[11px] text-slate-400">로드 중...</p>
+          <p className="px-3 py-4 text-[11px] text-slate-400">불러오는 중...</p>
         ) : events.length === 0 ? (
-          <p className="px-3 py-4 text-[11px] text-slate-400 italic">사건 없음</p>
+          <p className="px-3 py-4 text-[11px] text-slate-400 italic">사건이 없습니다</p>
         ) : (
           <RowActions>
           <ul className="list-none p-0 m-0">
@@ -636,7 +636,7 @@ function FactsPreview({ facts, events, onOpenDetail }: {
         {historyCount > 0 && <span className="text-[9px] text-slate-400 font-normal">이력 {historyCount}</span>}
       </div>
       {facts.length === 0 ? (
-        <p className="text-[10px] text-slate-400 italic">기록 없음</p>
+        <p className="text-[10px] text-slate-400 italic">기록이 없습니다</p>
       ) : (
         <ul className="list-none p-0 m-0 space-y-1">
           {shown.map(f => (
@@ -770,7 +770,7 @@ function EntityTimeline({ facts, onPromote, onRemove }: {
     return [...m.entries()];
   }, [active, tagFilter]);
 
-  if (facts.length === 0) return <p className="text-[10px] text-slate-400 italic">기록 없음</p>;
+  if (facts.length === 0) return <p className="text-[10px] text-slate-400 italic">기록이 없습니다</p>;
 
   return (
     <div>
@@ -924,7 +924,7 @@ function CreateFactInline({ entityId, saveFact, onCreated }: {
         value={content}
         onChange={(e) => setContent(e.target.value)}
         rows={2}
-        placeholder="자연어 1-2 문장 (시간·수치 명시 권장)"
+        placeholder="한두 문장으로 입력 (시간과 숫자를 함께 적어 주세요)"
         className="w-full text-[10px] px-1.5 py-1 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none" name="content" autoComplete="off" id={contentId}
       />
       <div className="flex items-center gap-1 mt-1">
@@ -932,15 +932,15 @@ function CreateFactInline({ entityId, saveFact, onCreated }: {
           type="text"
           value={factType}
           onChange={(e) => setFactType(e.target.value)}
-          placeholder="type (선택)"
-          aria-label="사실 type"
+          placeholder="종류 (선택)"
+          aria-label="사실 종류"
           className="flex-1 text-[10px] px-1.5 py-1 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500" name="factType" autoComplete="off" id={factTypeId}
         />
         <input
           type="text"
           value={tags}
           onChange={(e) => setTags(e.target.value)}
-          placeholder="태그 (콤마, 선택)"
+          placeholder="태그 (쉼표로 구분, 선택)"
           aria-label="태그"
           className="flex-1 text-[10px] px-1.5 py-1 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500" name="factTags" autoComplete="off" id={tagsId}
         />
@@ -971,13 +971,13 @@ function CreateEntityModal({ save, onClose, onCreated }: {
 
   // 엔티티 = 이름 + 별칭(정체성). 분류는 사실 type/태그에 — 만들 때 type 안 받음.
   const entitySchema = z.object({
-    name: z.string().trim().min(1, '이름 필수'),
+    name: z.string().trim().min(1, '이름을 입력해 주세요'),
   });
 
   const submit = async () => {
     const parsed = validateForm(entitySchema, { name });
     if (!parsed.success) {
-      setError(Object.values(parsed.errors)[0] ?? '이름 필수');
+      setError(Object.values(parsed.errors)[0] ?? '이름을 입력해 주세요');
       return;
     }
     setError('');
@@ -1012,7 +1012,7 @@ function CreateEntityModal({ save, onClose, onCreated }: {
         className="bg-white rounded-lg shadow-xl w-full max-w-sm mx-4 overflow-hidden"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-          <h3 className="text-sm font-bold text-slate-800">엔티티 추가</h3>
+          <h3 className="text-sm font-bold text-slate-800">대상 추가</h3>
           <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 rounded">
             <X size={14} />
           </button>
@@ -1024,7 +1024,7 @@ function CreateEntityModal({ save, onClose, onCreated }: {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="예: 회사명, 봇 v1"
+              placeholder="예: 회사명, 사람 이름"
               className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
               name="name" autoComplete="off" id={nameId}
             />
@@ -1035,7 +1035,7 @@ function CreateEntityModal({ save, onClose, onCreated }: {
               value={aliases}
               onChange={(e) => setAliases(e.target.value)}
               rows={2}
-              placeholder="줄바꿈 또는 콤마로 분리"
+              placeholder="줄바꿈이나 쉼표로 구분"
               className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none" name="aliases" autoComplete="off" id={aliasesId}
             />
           </div>

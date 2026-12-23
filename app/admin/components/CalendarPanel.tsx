@@ -342,7 +342,7 @@ export function CalendarPanel({
 
   // cron 스케줄 즉시 1회 실행 — /api/cron?action=run (CronPanel handleRunNow 와 동일). 실행 후 refetch 로 로그 갱신.
   const runCronNow = async (jobId: string, title?: string) => {
-    if (!await confirmDialog({ title: '즉시 실행', message: `"${title || jobId}" 스케줄을 지금 1회 실행합니다.`, okLabel: '실행' })) return;
+    if (!await confirmDialog({ title: '즉시 실행', message: `"${title || jobId}" 스케줄을 지금 한 번 실행합니다.`, okLabel: '실행' })) return;
     try {
       await apiPost(`/api/cron?action=run&jobId=${encodeURIComponent(jobId)}`, {}, { category: 'calendar' });
       await fetchCron();
@@ -353,7 +353,7 @@ export function CalendarPanel({
 
   // cron 스케줄(투영) 삭제 — cron 이 진실원천이라 /api/cron 잡 해제 호출, 캘린더는 투영만 → refetch.
   const deleteCronJob = async (jobId: string, title?: string): Promise<boolean> => {
-    if (!await confirmDialog({ title: '스케줄 삭제', message: `"${title || jobId}" 스케줄(cron 잡)을 삭제합니다.`, okLabel: '삭제', cancelLabel: '취소', danger: true })) return false;
+    if (!await confirmDialog({ title: '스케줄 삭제', message: `"${title || jobId}" 스케줄을 삭제합니다.`, okLabel: '삭제', cancelLabel: '취소', danger: true })) return false;
     try {
       await apiDelete(`/api/cron?jobId=${encodeURIComponent(jobId)}`, { category: 'calendar' });
       await fetchCron();
@@ -369,7 +369,7 @@ export function CalendarPanel({
     try {
       const res = await apiGet<{ jobs?: CronJob[] }>('/api/cron', { category: 'calendar' });
       const job = (res.jobs ?? []).find(j => j.jobId === jobId);
-      if (!job) { await alertDialog({ title: '편집 불가', message: '해당 스케줄을 찾지 못했습니다 (이미 종료/삭제됨).' }); await fetchCron(); return; }
+      if (!job) { await alertDialog({ title: '편집 불가', message: '스케줄을 찾을 수 없습니다. 이미 종료되었거나 삭제되었습니다.' }); await fetchCron(); return; }
       setEditingCron(job);
     } catch (err: any) {
       await alertDialog({ title: t('common.error'), message: err?.message ?? String(err), danger: true });
@@ -379,7 +379,7 @@ export function CalendarPanel({
   const handleDelete = async (e: CalEvent) => {
     const ok = await confirmDialog({
       title: '일정 삭제',
-      message: `"${e.title}" 일정을 삭제합니다.${e.linkedJobId ? '\n(연동된 cron 잡 ' + e.linkedJobId + ' 은 별도)' : ''}`,
+      message: `"${e.title}" 일정을 삭제합니다.${e.linkedJobId ? '\n(연결된 스케줄 ' + e.linkedJobId + '은 삭제되지 않습니다)' : ''}`,
       okLabel: '삭제',
       cancelLabel: '취소',
       danger: true,
@@ -552,11 +552,11 @@ export function CalendarPanel({
           <span className="text-[11px] font-bold text-slate-700 tabular-nums">
             {selectedDate.replace(/-/g, '. ')} ({selectedEvents.length})
           </span>
-          {loading && <span className="text-[10px] text-slate-400">로드 중...</span>}
+          {loading && <span className="text-[10px] text-slate-400">불러오는 중...</span>}
         </div>
         {selectedEvents.length === 0 ? (
           <p className="px-3 py-4 text-[11px] text-slate-400 italic">
-            {loading ? '' : '이 날짜에 일정 없음'}
+            {loading ? '' : '이 날짜에는 일정이 없습니다'}
           </p>
         ) : (
           <RowActions>
@@ -762,8 +762,8 @@ function CalendarModal({ existing, defaultDate, hubContext, onClose, onSaved }: 
   const [error, setError] = useState('');
 
   const submit = async () => {
-    if (!title.trim()) { setError('제목 필수'); return; }
-    if (!startAt) { setError('시작 시각 필수'); return; }
+    if (!title.trim()) { setError('제목을 입력해 주세요'); return; }
+    if (!startAt) { setError('시작 시각을 입력해 주세요'); return; }
     setError('');
     setSubmitting(true);
     try {
@@ -823,8 +823,8 @@ function CalendarModal({ existing, defaultDate, hubContext, onClose, onSaved }: 
             <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="상세 메모" className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none" name="description" autoComplete="off" id={descriptionId} />
           </div>
           <div>
-            <label className="text-[11px] font-bold text-slate-600 block mb-1" htmlFor={tagsRawId}>태그 (콤마 분리)</label>
-            <input type="text" value={tagsRaw} onChange={(e) => setTagsRaw(e.target.value)} placeholder="태그 (콤마, 선택)" className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500" name="tagsRaw" autoComplete="off" id={tagsRawId} />
+            <label className="text-[11px] font-bold text-slate-600 block mb-1" htmlFor={tagsRawId}>태그 (쉼표로 구분)</label>
+            <input type="text" value={tagsRaw} onChange={(e) => setTagsRaw(e.target.value)} placeholder="태그 (쉼표로 구분, 선택)" className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500" name="tagsRaw" autoComplete="off" id={tagsRawId} />
           </div>
           <div>
             {/* 기본은 등록 시점 시간대로 고정 — 표시 시간대를 바꿨다고 약속이 옮겨지면 안 되니까.
@@ -832,9 +832,9 @@ function CalendarModal({ existing, defaultDate, hubContext, onClose, onSaved }: 
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={followZone} onChange={e => setFollowZone(e.target.checked)}
                 className="w-3.5 h-3.5 rounded border-slate-300" name="followZone" autoComplete="off"
-                aria-label="설정 시간대를 따름" />
+                aria-label="설정한 시간대 사용" />
               <span className="text-[11px] text-slate-600">
-                설정 시간대를 따름 <span className="text-slate-400">— 설정한 시간대로 변경됩니다</span>
+                설정한 시간대 사용 <span className="text-slate-400">— 설정한 시간대로 변경됩니다</span>
               </span>
             </label>
           </div>

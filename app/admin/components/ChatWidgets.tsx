@@ -98,7 +98,7 @@ export function SecretInput({ name, prompt, helpUrl }: { name: string; prompt: s
         />
       </div>
       {status === 'error' && (
-        <p className="text-xs text-red-600">저장에 실패했습니다. 다시 시도해주세요.</p>
+        <p className="text-xs text-red-600">저장에 실패했습니다. 다시 시도해 주세요.</p>
       )}
     </div>
   );

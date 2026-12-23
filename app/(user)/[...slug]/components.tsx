@@ -197,7 +197,7 @@ function LiveFeedComp({ topic, title, maxItems }: { topic: string; title?: strin
       <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
         {items.length === 0 ? (
           <p className="px-3 py-3 text-[11px] text-slate-400">
-            {canLiveHere() ? '이벤트 대기 중입니다 — 감시가 활성인 동안 실시간으로 수신됩니다.' : '이 화면에서는 라이브 표시가 지원되지 않습니다.'}
+            {canLiveHere() ? '새 소식을 기다리고 있습니다. 감시하는 동안 실시간으로 표시됩니다.' : '이 화면에서는 실시간 표시를 사용할 수 없습니다.'}
           </p>
         ) : items.map((it, i) => (
           <div key={`${it.t}-${i}`} className="px-3 py-1.5">
@@ -251,7 +251,7 @@ function LiveChartComp({ topic, title, valueField, maxPoints }: { topic: string;
       </div>
       {points.length < 2 ? (
         <p className="px-3 py-4 text-[11px] text-slate-400">
-          {canLiveHere() ? '틱 대기 중입니다 — 수신되는 값으로 라인이 그려집니다.' : '이 화면에서는 라이브 표시가 지원되지 않습니다.'}
+          {canLiveHere() ? '값을 기다리고 있습니다. 값이 들어오면 그래프에 표시됩니다.' : '이 화면에서는 실시간 표시를 사용할 수 없습니다.'}
         </p>
       ) : (
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full block" preserveAspectRatio="none" style={{ height: 140 }}>
@@ -768,7 +768,7 @@ function LiveStockChartComp({ topic, symbol, title, data, indicators, valueField
       {candles.length === 0 ? (
         <div className="border border-slate-200 rounded-lg bg-white px-3 py-4">
           <p className="text-[11px] text-slate-400">
-            {canLiveHere() ? '틱 대기 중입니다 — 수신되는 체결가로 봉이 그려집니다.' : '이 화면에서는 라이브 표시가 지원되지 않습니다.'}
+            {canLiveHere() ? '체결을 기다리고 있습니다. 체결가가 들어오면 차트에 표시됩니다.' : '이 화면에서는 실시간 표시를 사용할 수 없습니다.'}
           </p>
         </div>
       ) : (
@@ -1151,7 +1151,7 @@ function SvoTokens({ tokens }: { tokens: Array<{ text: string; role?: string; gl
               ? usedRoles.map((r) => (
                   <span key={r} className={`px-1.5 py-0.5 leading-none rounded font-medium ${SENT_ROLE[r].tag}`}>{r} · {SENT_ROLE[r].ko}</span>
                 ))
-              : <span className="text-slate-400">성분을 탭해 역할·뜻을 확인하세요</span>}
+              : <span className="text-slate-400">문장 성분을 누르면 역할과 뜻이 나옵니다</span>}
           </div>
           <button type="button" onClick={toggleAll} className="shrink-0 text-[11px] font-semibold text-slate-500 hover:text-indigo-600 transition-colors">
             {allShown ? '가리기' : '모두 보기'}
@@ -1188,7 +1188,7 @@ function VocabList({ items }: { items: VocabWord[] }) {
               <button
                 type="button"
                 onClick={() => toggleOne(i)}
-                title={open ? '탭하여 가리기' : '탭하여 의미 보기'}
+                title={open ? '눌러서 가리기' : '눌러서 뜻 보기'}
                 className={`flex-1 text-left text-[13px] sm:text-[14px] rounded px-1.5 transition-colors ${open ? 'text-slate-600 cursor-pointer' : 'bg-[#e9e0c8] text-transparent hover:bg-[#e2d6b8] cursor-pointer select-none'}`}
               >
                 {open
@@ -1344,8 +1344,8 @@ function VocabFlashcard({ list }: { list: VocabWord[] }) {
     return (
       <div className="text-center py-8">
         <div className="text-3xl mb-2">🎉</div>
-        <div className="font-bold text-slate-800 mb-1">{total}개 단어 다 외웠어요</div>
-        <div className="text-[13px] text-slate-500 mb-4">며칠 뒤 다시 인출하면 장기기억으로 굳어집니다</div>
+        <div className="font-bold text-slate-800 mb-1">{total}개 단어를 모두 외웠습니다</div>
+        <div className="text-[13px] text-slate-500 mb-4">며칠 뒤 다시 복습해 보세요</div>
         <button type="button" onClick={reset} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-[13px] font-semibold hover:bg-blue-700 transition-colors">다시 외우기</button>
       </div>
     );
@@ -1379,7 +1379,7 @@ function VocabFlashcard({ list }: { list: VocabWord[] }) {
             {dir === 'en2ko' && cur.pronunciation && <div className="text-[13px] text-slate-400 mt-1">{cur.pronunciation}</div>}
 
             {!revealed ? (
-              <div className="mt-5 text-[13px] text-slate-400">{dir === 'en2ko' ? '뜻은? · 탭하여 확인' : '영단어는? · 탭하여 확인'}</div>
+              <div className="mt-5 text-[13px] text-slate-400">{dir === 'en2ko' ? '뜻은? · 눌러서 확인' : '영단어는? · 눌러서 확인'}</div>
             ) : (
               <div className="mt-4 w-full">
                 {/* pos 는 항상 정답(공개)면에 — en→ko: 'n. 뜻' / ko→en: 'v. word' */}
@@ -1508,7 +1508,7 @@ function PassageParagraph({ p, vocab }: { p: { text: string; mainIdea?: string |
         <button type="button" onClick={() => setShowIdea((s) => !s)} className="mt-1.5 text-left text-[12px] font-medium transition-colors hover-blue">
           {showIdea
             ? <span className="text-indigo-600">요지 · <InlineMd text={p.mainIdea} /></span>
-            : <span className="text-slate-400">요지 떠올린 뒤 탭하여 확인 ▸</span>}
+            : <span className="text-slate-400">요지를 떠올린 뒤 눌러서 확인 ▸</span>}
         </button>
       )}
     </div>
@@ -1543,7 +1543,7 @@ function PassageComp({ title, paragraphs, vocab, keyIdea, translation }: {
       <div>{paras.map((p, i) => <PassageParagraph key={i} p={p} vocab={vlist} />)}</div>
       {keyIdea && <PassageReveal label="주제" content={keyIdea} />}
       {translation && <PassageReveal label="해석" content={translation} markdown />}
-      {vlist.length > 0 && <div className="mt-2 text-[10px] text-slate-400">밑줄 단어를 탭하면 뜻이 나와요</div>}
+      {vlist.length > 0 && <div className="mt-2 text-[10px] text-slate-400">밑줄 친 단어를 누르면 뜻이 나옵니다</div>}
     </div>
   );
 }
@@ -1559,7 +1559,7 @@ function ConceptStep({ step, idx }: { step: { heading?: string | null; predict?:
       {!open ? (
         <button type="button" onClick={() => setOpen(true)} className="text-left text-[13px] sm:text-[14px] transition-colors hover-blue">
           <span className="text-indigo-500 font-medium">🤔 {step.predict}</span>
-          <span className="text-slate-400"> — 떠올린 뒤 탭하여 확인 ▸</span>
+          <span className="text-slate-400"> — 떠올린 뒤 눌러서 확인 ▸</span>
         </button>
       ) : (
         <div className="text-[13px] sm:text-[14px] text-slate-700 leading-relaxed"><InlineMd text={step.body} /></div>
@@ -1574,7 +1574,7 @@ function ConceptExample({ problem, solution }: { problem: string; solution: stri
       <div className="text-[13px] text-slate-800"><span className="font-bold text-slate-500 text-[11px]">예제 </span><InlineMd text={problem} /></div>
       {open
         ? <div className="mt-1.5 pt-1.5 border-t border-[#e6ddc6] text-[13px] text-slate-700"><span className="font-bold text-emerald-600 text-[11px]">풀이 </span><InlineMd text={solution} /></div>
-        : <button type="button" onClick={() => setOpen(true)} className="mt-1 text-[12px] font-medium text-slate-400 transition-colors hover-blue">풀이 떠올린 뒤 탭하여 확인 ▸</button>}
+        : <button type="button" onClick={() => setOpen(true)} className="mt-1 text-[12px] font-medium text-slate-400 transition-colors hover-blue">풀이를 떠올린 뒤 눌러서 확인 ▸</button>}
     </div>
   );
 }
@@ -1596,7 +1596,7 @@ function ConceptCheck({ question, answer }: { question: string; answer: string }
       <div className="text-[13px] font-semibold text-slate-700"><span className="text-indigo-500">✅ 확인 </span><InlineMd text={question} /></div>
       {open
         ? <div className="mt-1.5 text-[13px] font-medium text-blue-700"><InlineMd text={answer} /></div>
-        : <button type="button" onClick={() => setOpen(true)} className="mt-1 text-[12px] font-medium text-slate-400 transition-colors hover-blue">답 떠올린 뒤 탭하여 확인 ▸</button>}
+        : <button type="button" onClick={() => setOpen(true)} className="mt-1 text-[12px] font-medium text-slate-400 transition-colors hover-blue">답을 떠올린 뒤 눌러서 확인 ▸</button>}
     </div>
   );
 }
@@ -1724,7 +1724,7 @@ function KaraokeComp({ title, audioUrl, guideUrl, clickUrl, lrcUrl, lrc, offset,
     let alive = true;
     fetch(lrcUrl)
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((t) => { if (alive) { const ls = parseLrc(t); setLines(ls); if (!ls.length) setNote('가사 파일에서 시간표를 읽지 못했습니다'); } })
+      .then((t) => { if (alive) { const ls = parseLrc(t); setLines(ls); if (!ls.length) setNote('가사 파일에서 시간 정보를 읽지 못했습니다'); } })
       .catch(() => { if (alive) setNote('가사 파일을 불러오지 못했습니다'); });
     return () => { alive = false; };
   }, [lrc, lrcUrl]);
@@ -1825,7 +1825,7 @@ function KaraokeComp({ title, audioUrl, guideUrl, clickUrl, lrcUrl, lrc, offset,
       setRecState('recording');
     } catch {
       setRecState('idle');
-      setNote('마이크를 열지 못했습니다 — 브라우저 권한을 확인해 주세요');
+      setNote('마이크를 사용할 수 없습니다. 브라우저 권한을 확인해 주세요');
     }
   };
 
@@ -1874,8 +1874,8 @@ function KaraokeComp({ title, audioUrl, guideUrl, clickUrl, lrcUrl, lrc, offset,
       <div className="px-3 py-2 border-t border-slate-100">
         <AudioTransport src={audioUrl} audioRef={audioRef} onTime={setCur} snapTo={lineSpans}
           stems={[
-            ...(guideUrl ? [{ src: guideUrl, label: '가이드', title: '노래 선율을 부는 악기로 얹습니다' }] : []),
-            ...(clickUrl ? [{ src: clickUrl, label: '박자', title: '매 박 클릭, 강박은 벨' }] : []),
+            ...(guideUrl ? [{ src: guideUrl, label: '가이드', title: '노래 선율을 악기 소리로 함께 들려줍니다' }] : []),
+            ...(clickUrl ? [{ src: clickUrl, label: '박자', title: '박자마다 클릭 소리가 나고 첫 박에는 벨이 울립니다' }] : []),
           ]}
           downloads={[{ href: audioUrl, label: 'MR 저장' },
                       ...(guideUrl ? [{ href: guideUrl, label: '가이드 저장' }] : []),
@@ -2083,9 +2083,9 @@ function PlayerComp({ title, audioUrl, videoUrl, poster, guideUrl, clickUrl, not
             <button type="button" onClick={stepPrev} className={pill(false)} title="이전 곡">◀ 이전</button>
             <button type="button" onClick={stepNext} className={pill(false)} title="다음 곡">다음 ▶</button>
             <button type="button" onClick={() => { playedRef.current = new Set([idxRef.current]); setShuffle((v) => !v); }}
-              className={pill(shuffle)} title="랜덤 순서로 — 한 바퀴에 전 곡이 한 번씩">셔플</button>
+              className={pill(shuffle)} title="모든 곡을 무작위 순서로 한 번씩 재생">셔플</button>
             <button type="button" onClick={() => setRepeatAll((v) => !v)}
-              className={pill(repeatAll)} title="마지막 곡 다음에 처음부터 다시">전체 반복</button>
+              className={pill(repeatAll)} title="마지막 곡이 끝나면 처음부터 다시 재생">전체 반복</button>
           </div>
           <ol className="mt-2 border-t border-slate-100 pt-1">
             {list.map((t, i) => (
@@ -2111,8 +2111,8 @@ function PlayerComp({ title, audioUrl, videoUrl, poster, guideUrl, clickUrl, not
   const isVideo = !!videoUrl || list[0]?.video || PLAYER_VIDEO_RE.test(src);
   // 스템은 오디오 전용 — 영상엔 가이드·박자를 얹을 일이 없다(sing 산출물의 어휘).
   const stems = isVideo ? [] : [
-    ...(guideUrl ? [{ src: guideUrl, label: '가이드', title: '노래 선율을 부는 악기로 얹습니다' }] : []),
-    ...(clickUrl ? [{ src: clickUrl, label: '박자', title: '매 박 클릭, 강박은 벨' }] : []),
+    ...(guideUrl ? [{ src: guideUrl, label: '가이드', title: '노래 선율을 악기 소리로 함께 들려줍니다' }] : []),
+    ...(clickUrl ? [{ src: clickUrl, label: '박자', title: '박자마다 클릭 소리가 나고 첫 박에는 벨이 울립니다' }] : []),
   ];
   return (
     <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -2429,7 +2429,7 @@ function ListeningComp({ title, audioUrl, image, script, questions, browserTts, 
             </div>
           )}
           {isStudy && (
-            <button type="button" onClick={() => { const next = !bLoopAll; setBLoopAll(next); if (next && bPlayRef.current && !bRangeRef.current) bRunRange(null, null); }} title="전체반복" aria-pressed={bLoopAll}
+            <button type="button" onClick={() => { const next = !bLoopAll; setBLoopAll(next); if (next && bPlayRef.current && !bRangeRef.current) bRunRange(null, null); }} title="전체 반복" aria-pressed={bLoopAll}
               className={`px-1.5 py-0.5 rounded leading-none transition-colors text-[11px] ${bLoopAll ? 'bg-slate-300 text-slate-800' : 'bg-white/70 text-slate-500 hover:bg-white'}`}>↻</button>
           )}
           <div className="relative ml-auto flex items-center text-[11px]">
@@ -2443,7 +2443,7 @@ function ListeningComp({ title, audioUrl, image, script, questions, browserTts, 
           </div>
         </div>
       ) : (
-        <div className="rounded-lg border border-dashed border-[#d9cdae] bg-[#f3eedd] px-3 py-4 text-center text-[12px] text-slate-400">오디오 생성 대기 중</div>
+        <div className="rounded-lg border border-dashed border-[#d9cdae] bg-[#f3eedd] px-3 py-4 text-center text-[12px] text-slate-400">오디오를 만드는 중입니다</div>
       )}
       {segments.length > 0 && (
         <div className="mt-3">
@@ -2454,7 +2454,7 @@ function ListeningComp({ title, audioUrl, image, script, questions, browserTts, 
               {isStudy && <button type="button" onClick={() => setDictation((v) => !v)} className={`px-2 py-0.5 rounded font-semibold leading-none transition-colors ${dictation ? 'bg-indigo-500 text-white' : 'bg-white/70 text-slate-500 hover:bg-white'}`}>✍️ 받아쓰기</button>}
               <button type="button" onClick={() => setShowScript((v) => !v)} className="px-2 py-0.5 rounded font-semibold leading-none text-slate-500 transition-colors hover-blue">{showScript ? '스크립트 숨기기' : '스크립트 보기'}</button>
               {browserMode && isStudy && showScript && <button type="button" onClick={() => { const n = !bAbSel; setBAbSel(n); if (!n) { const seg = bSeg; setBLoopStart(null); setBLoopEnd(null); bRangeRef.current = null; if (bSpeaking && seg >= 0) bPlayFrom(seg); else bStop(); } }} className={`px-2 py-0.5 rounded font-semibold leading-none transition-colors ${bAbSel ? 'bg-slate-300 text-slate-800' : 'bg-white/70 text-slate-500 hover:bg-white'}`}>🔂 구간{bLoopStart && bLoopEnd ? ' ●' : ''}</button>}
-              {browserMode && bAbSel && showScript ? <span className="text-slate-400">단어 탭 = 시작(A)→끝(B) · 다시 탭하면 이동</span> : isStudy && <span className="text-slate-400">먼저 듣고 받아쓴 뒤 확인하세요</span>}
+              {browserMode && bAbSel && showScript ? <span className="text-slate-400">단어를 눌러 시작(A)과 끝(B)을 정합니다 · 다시 누르면 바뀝니다</span> : isStudy && <span className="text-slate-400">먼저 듣고 받아쓴 뒤 확인하세요</span>}
             </div>
           )}
           {dictation && !isStatic && (
@@ -2478,7 +2478,7 @@ function ListeningComp({ title, audioUrl, image, script, questions, browserTts, 
           )}
           {showScript && (
             <div className="rounded-lg border border-[#d9cdae] p-2.5">
-              <div className="text-[11px] font-bold text-indigo-500 mb-1">스크립트 <span className="font-normal text-slate-400">· 줄을 탭하면 그 구간부터 재생</span></div>
+              <div className="text-[11px] font-bold text-indigo-500 mb-1">스크립트 <span className="font-normal text-slate-400">· 줄을 누르면 그 부분부터 재생됩니다</span></div>
               {/* 마커 드래그 중엔 전체 본문 텍스트 선택 차단 → 데스크톱 하이라이트·모바일 선택팝업("브라우저 툴팁") 0. */}
               <div className={`flex flex-col gap-0.5 ${dragging ? 'select-none' : ''}`}>
                 {lrc ? lrc.map((ln, i) => {
@@ -6273,7 +6273,7 @@ function DiagramComp({ code, theme }: { code: string; theme?: string | null }) {
           const svg = container.querySelector('svg');
           if (svg) { (svg as SVGElement).style.display = 'block'; (svg as SVGElement).style.margin = '0 auto'; }
         }).catch((err: Error) => {
-          container.innerHTML = `<div style="color:#ef4444;padding:12px;font-size:12px">Mermaid 렌더 실패: ${err.message}</div>`;
+          container.innerHTML = `<div style="color:#ef4444;padding:12px;font-size:12px">Mermaid 표시 오류: ${err.message}</div>`;
         });
       } catch (e) {
         container.innerHTML = `<div style="color:#ef4444;padding:12px;font-size:12px">Mermaid 오류: ${(e as Error).message}</div>`;

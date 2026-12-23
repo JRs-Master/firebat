@@ -1,16 +1,16 @@
 {
   "error": {
-    "api_key_missing": "DATA_GO_KR_API_KEY 가 설정되지 않았습니다. 공공데이터포털 인증키이며 molit-realestate · kma-weather 가 쓰는 것과 같은 키입니다.",
-    "action_required": "action 이 필요합니다.",
-    "unknown_action": "알 수 없는 action \"{{action}}\" 입니다. 사용 가능: {{actions}}",
-    "params_required": "{{action}} 에 필요한 값이 빠졌습니다: {{missing}}",
-    "city_code_service_unknown": "알 수 없는 service \"{{service}}\" 입니다. 사용 가능: {{services}}. TAGO 는 서비스마다 자기 도시코드 목록을 따로 내므로, 곧 호출할 서비스의 목록을 읽으십시오.",
-    "auth_rejected": "공공데이터포털 인증이 거부됐습니다: {{message}}. 이 API 를 활용신청했는지, 그리고 저장된 키가 인코딩되지 않은(Decoding) 키인지 확인하십시오 — 이미 인코딩된 키를 넣으면 이중 인코딩으로 실패합니다.",
+    "api_key_missing": "DATA_GO_KR_API_KEY가 설정되지 않았습니다. 공공데이터포털 인증키이며 molit-realestate, kma-weather와 같은 키를 사용합니다.",
+    "action_required": "action이 필요합니다.",
+    "unknown_action": "알 수 없는 action입니다: \"{{action}}\". 사용 가능: {{actions}}",
+    "params_required": "{{action}}에 필요한 값이 누락되었습니다: {{missing}}",
+    "city_code_service_unknown": "알 수 없는 service입니다: \"{{service}}\". 사용 가능: {{services}}. TAGO는 서비스마다 도시 코드가 다르므로 사용할 서비스의 목록을 확인해 주세요.",
+    "auth_rejected": "공공데이터포털 인증에 실패했습니다: {{message}}. 이 API의 활용 신청을 했는지, 저장된 키가 디코딩(Decoding) 키인지 확인해 주세요. 인코딩된 키는 사용할 수 없습니다.",
     "api_error": "TAGO API 오류 {{code}}: {{message}}",
-    "http_status": "TAGO API HTTP {{status}}",
-    "network": "TAGO API 연결 실패: {{message}}",
+    "http_status": "TAGO API 오류 (HTTP {{status}})",
+    "network": "TAGO API에 연결하지 못했습니다: {{message}}",
     "runtime": "{{message}}",
-    "subway_id_in_other_service": "{{action}} 의 {{param}} 에 지하철역 ID \"{{value}}\" 가 들어왔습니다. 지하철역 ID(MTR…)는 subway-* 액션 전용이고 이 액션은 다른 서비스의 ID 체계를 씁니다 — 넣어도 빈 결과만 돌아옵니다. 지하철 시간표는 subway-timetable 을 쓰십시오.",
-    "same_origin_destination": "{{action}} 의 출발지와 도착지가 \"{{value}}\" 로 같습니다. API 는 이 경우 에러가 아니라 빈 목록으로 답하므로 여기서 거부합니다."
+    "subway_id_in_other_service": "{{action}}의 {{param}}에 지하철역 ID(\"{{value}}\")를 사용할 수 없습니다. 지하철역 ID(MTR…)는 subway-* 액션에서만 사용합니다. 지하철 시간표는 subway-timetable로 조회해 주세요.",
+    "same_origin_destination": "{{action}}의 출발지와 도착지가 같습니다(\"{{value}}\"). 서로 다른 곳을 입력해 주세요."
   }
 }

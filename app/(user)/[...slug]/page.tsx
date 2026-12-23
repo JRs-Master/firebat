@@ -442,7 +442,7 @@ export default async function DynamicPage({ params, searchParams }: Props) {
             textAlign: 'center',
           }}
         >
-          🔒 비공개 페이지 — 관리자 미리보기 (외부 사용자에게는 404 로 보임)
+          🔒 비공개 페이지입니다. 관리자만 볼 수 있습니다.
         </div>
       )}
 

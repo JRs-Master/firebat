@@ -24,7 +24,7 @@ export async function GET(
   const { provider: providerId } = await params;
   const config = getOAuthProvider(providerId);
   if (!config) {
-    return redirectToAdmin(`미등록 OAuth provider: ${providerId}`, 'error');
+    return redirectToAdmin(`등록되지 않은 연동 서비스: ${providerId}`, 'error');
   }
 
   const code = req.nextUrl.searchParams.get('code');
@@ -41,12 +41,12 @@ export async function GET(
   }
   // CSRF — state 검증
   if (!stateFromQuery || !stateFromCookie || !statesMatch(stateFromQuery, stateFromCookie)) {
-    return redirectToAdmin('OAuth state 검증 실패 — CSRF 의심. 다시 시도해주세요.', 'error');
+    return redirectToAdmin('로그인 요청을 확인하지 못했습니다. 다시 시도해 주세요.', 'error');
   }
 
   const apiKeyRes = await getUserSecret({ name: config.apiKeyVaultKey });
   if (!apiKeyRes.ok || !apiKeyRes.data) {
-    return redirectToAdmin(`${config.apiKeyVaultKey} 가 Vault 에 없습니다.`, 'error');
+    return redirectToAdmin(`${config.apiKeyVaultKey} 값이 설정되지 않았습니다.`, 'error');
   }
   const apiKey = apiKeyRes.data;
 
@@ -77,7 +77,7 @@ export async function GET(
 
     if (!tokenResp.ok) {
       const errText = await tokenResp.text();
-      return redirectToAdmin(`토큰 발급 실패: ${tokenResp.status} ${errText}`, 'error');
+      return redirectToAdmin(`토큰을 발급받지 못했습니다: ${tokenResp.status} ${errText}`, 'error');
     }
 
     const tokenData = (await tokenResp.json()) as {
@@ -92,7 +92,7 @@ export async function GET(
 
     const setAccessRes = await setUserSecret({ name: config.accessTokenVaultKey, value: access_token });
     if (!setAccessRes.ok) {
-      return redirectToAdmin(`액세스 토큰 저장 실패: ${setAccessRes.message}`, 'error');
+      return redirectToAdmin(`액세스 토큰을 저장하지 못했습니다: ${setAccessRes.message}`, 'error');
     }
     if (refresh_token && config.refreshTokenVaultKey) {
       await setUserSecret({ name: config.refreshTokenVaultKey, value: refresh_token });

@@ -195,7 +195,7 @@ export function HubInstanceDetail({
   const handleRotateToken = useCallback(async () => {
     const ok = await confirmDialog({
       title: 'API 토큰 재발급',
-      message: '옛 토큰이 즉시 무효화되고 새 토큰이 발급됩니다. 워드프레스 위젯 영역도 새 토큰으로 갱신해야 합니다. 진행하시겠습니까?',
+      message: '새 토큰을 발급하면 기존 토큰은 바로 사용할 수 없습니다. 워드프레스 위젯의 토큰도 새 토큰으로 바꿔야 합니다. 재발급하시겠습니까?',
       okLabel: '재발급',
       danger: true,
     });
@@ -208,7 +208,7 @@ export function HubInstanceDetail({
       );
       if (res.success && res.data) {
         setApiToken(res.data.newToken);
-        await alertDialog({ title: '토큰 재발급 완료', message: '새 토큰이 적용됐습니다.' });
+        await alertDialog({ title: '토큰 재발급 완료', message: '새 토큰이 적용되었습니다.' });
       }
     } catch (e) {
       logger.debug('hub', 'rotate_api_token 실패', { error: e });
@@ -224,21 +224,21 @@ export function HubInstanceDetail({
   data-firebat-url="${firebatUrl}"
   async
 ></script>`
-    : '(서버 URL 결정 중...)';
+    : '(서버 주소 확인 중...)';
 
   const handleCopyEmbed = useCallback(async () => {
     if (await copyText(embedSnippet)) {
-      await alertDialog({ title: '복사됨', message: '위젯 코드가 클립보드에 복사됐습니다. 외부 사이트 HTML 에 붙여넣어 주세요.' });
+      await alertDialog({ title: '복사됨', message: '위젯 코드를 복사했습니다. 사이트의 HTML에 붙여 넣어 주세요.' });
     } else {
-      await alertDialog({ title: '복사 실패', message: '클립보드에 접근하지 못했습니다. 아래 코드를 직접 선택해 복사해 주세요.' });
+      await alertDialog({ title: '복사 실패', message: '복사하지 못했습니다. 아래 코드를 직접 선택해 복사해 주세요.' });
     }
   }, [embedSnippet]);
 
   const handleCopyToken = useCallback(async () => {
     if (await copyText(apiToken)) {
-      await alertDialog({ title: '복사됨', message: '클립보드에 API 토큰이 복사됐습니다.' });
+      await alertDialog({ title: '복사됨', message: 'API 토큰을 복사했습니다.' });
     } else {
-      await alertDialog({ title: '복사 실패', message: '클립보드에 접근하지 못했습니다. 토큰을 직접 선택해 복사해 주세요.' });
+      await alertDialog({ title: '복사 실패', message: '복사하지 못했습니다. 토큰을 직접 선택해 복사해 주세요.' });
     }
   }, [apiToken]);
 
@@ -284,7 +284,7 @@ export function HubInstanceDetail({
             className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             name="hubEnabled"
           />
-          <span>활성 (외부 호출 허용)</span>
+          <span>사용 (외부 접속 허용)</span>
         </label>
 
         {/* 종류 — widget(임베드 챗봇, 제한 세트) / tenant(풀 워크스페이스). 게이트가 instance.kind 를 읽어 저장 즉시 반영. */}
@@ -300,8 +300,8 @@ export function HubInstanceDetail({
               className="w-3.5 h-3.5 mt-0.5 border-slate-300 text-blue-600 focus:ring-blue-500"
             />
             <div className="flex flex-col">
-              <span className="font-semibold">위젯 (임베드 챗봇)</span>
-              <span className="text-[10px] text-slate-400">익명 방문자용 제한 세트 — 아래 허용 자료·허용 모듈만 노출.</span>
+              <span className="font-semibold">위젯 (사이트에 넣는 챗봇)</span>
+              <span className="text-[10px] text-slate-400">방문자용입니다. 아래에서 허용한 자료와 모듈만 사용할 수 있습니다.</span>
             </div>
           </label>
           <label className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer mt-1">
@@ -314,15 +314,15 @@ export function HubInstanceDetail({
               className="w-3.5 h-3.5 mt-0.5 border-slate-300 text-blue-600 focus:ring-blue-500"
             />
             <div className="flex flex-col">
-              <span className="font-semibold">테넌트 (풀 워크스페이스)</span>
-              <span className="text-[10px] text-slate-400">admin 과 같은 도구 세트 (설정 관리 제외, 허용 모듈 목록 우회). 실주문 등 승인 필요 액션은 계속 차단됩니다.</span>
+              <span className="font-semibold">작업 공간 (전체 기능)</span>
+              <span className="text-[10px] text-slate-400">관리자와 같은 도구를 사용합니다. 설정은 바꿀 수 없으며, 실제 주문처럼 승인이 필요한 작업은 차단됩니다.</span>
             </div>
           </label>
         </div>
 
         {/* 노출 모드 — widget / page boolean 2개 (둘 다 동시 가능). 둘 다 OFF = instance 사실상 비활성. */}
         <div className="flex flex-col gap-1 border border-slate-200 rounded p-2 bg-slate-50/50">
-          <div className="text-[11px] font-bold text-slate-600 mb-1">노출 모드</div>
+          <div className="text-[11px] font-bold text-slate-600 mb-1">표시 방법</div>
           <label htmlFor={exposeWidgetId} className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer">
             <input
               id={exposeWidgetId}
@@ -333,8 +333,8 @@ export function HubInstanceDetail({
               name="hubExposeWidget"
             />
             <div className="flex flex-col">
-              <span className="font-semibold">위젯 임베드</span>
-              <span className="text-[10px] text-slate-400">외부 사이트 (워드프레스 등) HTML 에 위젯 코드 삽입해 호출. allowed_domains 검증.</span>
+              <span className="font-semibold">위젯 넣기</span>
+              <span className="text-[10px] text-slate-400">워드프레스 등 외부 사이트의 HTML에 위젯 코드를 넣습니다. 허용한 도메인에서만 작동합니다.</span>
             </div>
           </label>
           <label htmlFor={exposePageId} className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer mt-1">
@@ -347,8 +347,8 @@ export function HubInstanceDetail({
               name="hubExposePage"
             />
             <div className="flex flex-col">
-              <span className="font-semibold">페이지 노출</span>
-              <span className="text-[10px] text-slate-400">우리 사이트 /{instance.slug} URL 풀스크린 chat. self host 자동 허용.</span>
+              <span className="font-semibold">페이지로 열기</span>
+              <span className="text-[10px] text-slate-400">우리 사이트 /{instance.slug} 주소에서 전체 화면으로 대화합니다.</span>
             </div>
           </label>
         </div>
@@ -389,7 +389,7 @@ export function HubInstanceDetail({
             value={systemPrompt}
             onChange={e => setSystemPrompt(e.target.value)}
             rows={6}
-            placeholder="이 Hub 의 역할 / 답변 톤 / 금지 항목 등을 기술"
+            placeholder="이 Hub의 역할, 말투, 금지 사항 등을 입력"
             className="w-full px-2 py-1.5 text-[12px] border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y font-mono"
             name="hubSystemPrompt"
           />
@@ -399,7 +399,7 @@ export function HubInstanceDetail({
         <div className="flex flex-col gap-1">
           <div className="text-[11px] font-bold text-slate-600">허용 자료 (Library Reference)</div>
           {references.length === 0 ? (
-            <p className="text-[11px] text-slate-400 italic">Library Reference 가 없습니다. Library 탭에서 먼저 자료를 추가해주세요.</p>
+            <p className="text-[11px] text-slate-400 italic">등록된 자료 그룹이 없습니다. 라이브러리에서 먼저 자료를 추가해 주세요.</p>
           ) : (
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto border border-slate-200 rounded p-1.5">
               {references.map(ref => {
@@ -458,9 +458,9 @@ export function HubInstanceDetail({
 
         {/* 공유 스킬 — admin(user/) 스킬 중 이 인스턴스에 노출할 것. system 스킬은 항상 노출. */}
         <div className="flex flex-col gap-1">
-          <div className="text-[11px] font-bold text-slate-600">공유 스킬 (admin 작성분)</div>
+          <div className="text-[11px] font-bold text-slate-600">공유 스킬 (직접 작성한 스킬)</div>
           {adminSkills.length === 0 ? (
-            <p className="text-[11px] text-slate-400 italic">admin 작성 스킬이 없습니다. 기본(system) 스킬은 항상 노출됩니다.</p>
+            <p className="text-[11px] text-slate-400 italic">직접 작성한 스킬이 없습니다. 기본 스킬은 항상 사용할 수 있습니다.</p>
           ) : (
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto border border-slate-200 rounded p-1.5">
               {adminSkills.map(sk => {
@@ -486,14 +486,14 @@ export function HubInstanceDetail({
               })}
             </div>
           )}
-          <p className="text-[10px] text-slate-400">체크한 스킬이 이 Hub 의 AI 스킬 인덱스·검색에 함께 노출됩니다 (읽기 전용 공유).</p>
+          <p className="text-[10px] text-slate-400">선택한 스킬을 이 Hub의 AI가 사용할 수 있습니다. 수정은 할 수 없습니다.</p>
         </div>
 
         {/* 공유 템플릿 — admin 템플릿 중 이 인스턴스에 노출할 것. */}
         <div className="flex flex-col gap-1">
-          <div className="text-[11px] font-bold text-slate-600">공유 템플릿 (admin 작성분)</div>
+          <div className="text-[11px] font-bold text-slate-600">공유 템플릿 (직접 작성한 템플릿)</div>
           {adminTemplates.length === 0 ? (
-            <p className="text-[11px] text-slate-400 italic">admin 작성 템플릿이 없습니다.</p>
+            <p className="text-[11px] text-slate-400 italic">직접 작성한 템플릿이 없습니다.</p>
           ) : (
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto border border-slate-200 rounded p-1.5">
               {adminTemplates.map(tp => {
@@ -519,12 +519,12 @@ export function HubInstanceDetail({
               })}
             </div>
           )}
-          <p className="text-[10px] text-slate-400">체크한 템플릿을 이 Hub 의 AI 가 get_template 으로 사용할 수 있습니다 (읽기 전용 공유).</p>
+          <p className="text-[10px] text-slate-400">선택한 템플릿을 이 Hub의 AI가 사용할 수 있습니다. 수정은 할 수 없습니다.</p>
         </div>
 
         {/* 허용 도메인 */}
         <div className="flex flex-col gap-1">
-          <label htmlFor={domainsId} className="text-[11px] font-bold text-slate-600">허용 도메인 (origin whitelist)</label>
+          <label htmlFor={domainsId} className="text-[11px] font-bold text-slate-600">허용 도메인</label>
           <textarea
             id={domainsId}
             value={allowedDomains}
@@ -534,7 +534,7 @@ export function HubInstanceDetail({
             className="w-full px-2 py-1.5 text-[11px] border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y font-mono"
             name="hubAllowedDomains"
           />
-          <p className="text-[10px] text-slate-400">한 줄에 하나. 빈 영역 = 모든 origin 허용 (개발 영역).</p>
+          <p className="text-[10px] text-slate-400">한 줄에 하나씩 입력합니다. 비워 두면 모든 도메인을 허용합니다.</p>
         </div>
 
         {/* API 토큰 */}
@@ -566,12 +566,12 @@ export function HubInstanceDetail({
               </button>
             </Tooltip>
           </div>
-          <p className="text-[10px] text-slate-400">위젯 HTML/JS 에 넣어 인증. 재발급 시 옛 토큰 즉시 무효.</p>
+          <p className="text-[10px] text-slate-400">위젯 코드에 들어가는 토큰입니다. 재발급하면 기존 토큰은 바로 사용할 수 없습니다.</p>
         </div>
 
         {/* 외부 위젯 embed snippet — 워드프레스 등 외부 사이트 HTML 에 넣는 코드 */}
         <div className="flex flex-col gap-1">
-          <label htmlFor={embedId} className="text-[11px] font-bold text-slate-600">위젯 embed 코드</label>
+          <label htmlFor={embedId} className="text-[11px] font-bold text-slate-600">위젯 코드</label>
           <div className="relative">
             <textarea
               id={embedId}

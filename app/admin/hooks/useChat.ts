@@ -806,7 +806,7 @@ export function useChat(aiModel: string, onRefresh: () => void, hubContext?: Use
       const lang = (typeof window !== 'undefined' ? localStorage.getItem('firebat_ui_lang') : null) === 'en' ? 'en' : 'ko';
       const errMsg = lang === 'en'
         ? '⚙ Open Settings → AI tab, configure an API key or CLI authentication, then select a model.'
-        : '⚙ 설정 → AI 탭에서 API 키 입력 또는 CLI 인증 후 모델을 선택해 주세요.';
+        : '⚙ 설정 → AI 탭에서 API 키를 입력하거나 CLI로 로그인한 뒤 모델을 선택해 주세요.';
       dispatch({ type: 'SEND_USER', userId: `u-${id}`, systemId, content: text, image: attachedImage || undefined });
       dispatch({ type: 'ERROR', id: systemId, error: errMsg });
       setInput('');

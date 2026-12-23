@@ -69,7 +69,7 @@ export const GET = withAuth(async (req: NextRequest) => {
 
   const keys = readOAuthKeys();
   if (!keys) {
-    return htmlResponse('인증 실패', 'OAuth 키 파일을 읽을 수 없습니다.', 'error');
+    return htmlResponse('인증 실패', 'OAuth 키 파일을 읽지 못했습니다.', 'error');
   }
 
   const redirectUri = `${getOrigin(req)}/api/mcp/auth/callback`;
@@ -117,7 +117,7 @@ export const GET = withAuth(async (req: NextRequest) => {
       }
     }
 
-    return htmlResponse('인증 완료!', '창이 자동으로 닫힙니다. 닫히지 않으면 수동으로 닫아주세요.');
+    return htmlResponse('인증 완료!', '창이 자동으로 닫힙니다. 닫히지 않으면 수동으로 닫아 주세요.');
   } catch (err: any) {
     return htmlResponse('오류 발생', err.message, 'error');
   }

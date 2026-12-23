@@ -1,15 +1,15 @@
 {
   "error": {
-    "api_key_missing": "DART_API_KEY 환경변수 미설정. opendart.fss.or.kr 가입 후 발급.",
-    "lookup_query_required": "action='lookup' 에는 query 필수 (회사명/종목코드/corp_code)",
-    "lookup_not_found": "매칭 종목 없음: {{query}} (회사명·종목코드·corp_code 확인)",
-    "document_rcept_no_required": "action='document' 에는 rcept_no 필수 (list 결과의 접수번호)",
-    "unknown_action": "unknown action: {{action}}",
+    "api_key_missing": "DART_API_KEY가 설정되지 않았습니다. opendart.fss.or.kr에 가입한 뒤 발급받아 주세요.",
+    "lookup_query_required": "action='lookup'에는 query(회사명, 종목코드, corp_code 중 하나)가 필요합니다.",
+    "lookup_not_found": "일치하는 종목을 찾을 수 없습니다: {{query}} (회사명, 종목코드, corp_code를 확인해 주세요)",
+    "document_rcept_no_required": "action='document'에는 rcept_no(list 결과의 접수번호)가 필요합니다.",
+    "unknown_action": "알 수 없는 action: {{action}}",
     "runtime": "{{type}}: {{message}}",
-    "corp_code_required": "action='{{action}}' 에는 corp_code 필수 (또는 query/stock_code 로 자동 변환)",
-    "corp_codes_required": "다중회사 액션에는 corp_codes 필수 (회사명/종목코드/corp_code 배열)",
-    "period_required": "재무/정기보고서 액션에는 bsns_year(YYYY) + reprt_code(11011/11012/11013/11014) 필수",
-    "idx_cl_code_required": "재무지표 액션에는 idx_cl_code 필수 (M210000 수익성 / M220000 안정성 / M230000 성장성 / M240000 활동성)",
-    "sj_div_required": "xbrlTaxonomy 액션에는 sj_div 필수 (BS1/IS1/CF1 등 재무제표 구분)"
+    "corp_code_required": "action='{{action}}'에는 corp_code가 필요합니다. query나 stock_code를 입력하면 자동으로 변환합니다.",
+    "corp_codes_required": "여러 회사를 조회하려면 corp_codes(회사명, 종목코드, corp_code의 배열)가 필요합니다.",
+    "period_required": "재무 · 정기보고서 조회에는 bsns_year(YYYY)와 reprt_code(11011/11012/11013/11014)가 필요합니다.",
+    "idx_cl_code_required": "재무지표 조회에는 idx_cl_code(M210000 수익성, M220000 안정성, M230000 성장성, M240000 활동성)가 필요합니다.",
+    "sj_div_required": "xbrlTaxonomy에는 sj_div(BS1, IS1, CF1 등 재무제표 구분)가 필요합니다."
   }
 }

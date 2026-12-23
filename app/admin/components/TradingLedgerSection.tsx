@@ -250,7 +250,7 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
       );
       setData(res.success ? (res.data ?? null) : null);
     } catch (e) {
-      logger.debug('system-module', '원장 조회 실패', { error: e });
+      logger.debug('system-module', '장부를 불러오지 못했습니다', { error: e });
       setData(null);
     } finally {
       setLoading(false);
@@ -298,7 +298,7 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
                 store === s ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {s === 'live' ? '실거래·모의' : '종이'}
+              {s === 'live' ? '실거래·모의' : '장부거래'}
             </button>
           ))}
           {data?.mode && (
@@ -323,8 +323,8 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
             data.state === 'off' ? 'bg-rose-100 text-rose-700'
               : data.state === 'pauseEntries' ? 'bg-amber-100 text-amber-700'
                 : 'bg-emerald-100 text-emerald-700'}`}>
-            {data.state === 'off' ? '전체 중지'
-              : data.state === 'pauseEntries' ? '신규 진입 중지' : '가동 중'}
+            {data.state === 'off' ? '모두 중지'
+              : data.state === 'pauseEntries' ? '신규 매수 중지' : '가동 중'}
           </span>
           {(data.unassigned?.length ?? 0) > 0 && (
             <span className="rounded-md bg-amber-50 px-2 py-0.5 font-bold text-amber-700">
@@ -364,16 +364,16 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
                     onClick={() => setPending({
                       module: moduleName,
                       action: 'resolve_unassigned',
-                      title: '미배정 수량을 전략에 배정합니다',
+                      title: '전략이 정해지지 않은 수량을 배정합니다',
                       facts: [
                         `종목 ${r.symbol} · 수량 ${num(r.qty)}`,
                         `계좌 ${r.broker}/${r.account || '-'}`,
                       ],
-                      consequence: '원장에 배정 행이 추가됩니다. 주문은 나가지 않습니다.',
+                      consequence: '장부에 배정 기록이 추가됩니다. 주문은 내지 않습니다.',
                       args: { symbol: r.symbol, broker: r.broker, account: r.account, store },
                       fields: [{
                         name: 'strategyId',
-                        label: '받을 전략 id',
+                        label: '배정할 전략 ID',
                         required: true,
                         options: strategyIds,
                         placeholder: '예: up-btc',
@@ -386,30 +386,30 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
               {degraded.map((p, i) => (
                 <li key={`d${i}`} className="flex flex-wrap items-center gap-1.5">
                   <span>
-                    {p.strategy_id} · {p.symbol} {num(p.qty)} — 브로커가 더 적게 보고합니다.
+                    {p.strategy_id} · {p.symbol} {num(p.qty)} — 증권사의 실제 보유 수량이 더 적습니다.
                   </span>
                   <RowAction
-                    label="유령 수량 정정"
+                    label="장부 수량 정정"
                     onClick={() => setPending({
                       module: moduleName,
                       action: 'write_off',
-                      title: '원장 수량을 실보유까지 내립니다',
+                      title: '장부 수량을 실제 보유 수량에 맞춥니다',
                       facts: [
                         `전략 ${p.strategy_id} · 종목 ${p.symbol}`,
-                        `원장 수량 ${num(p.qty)} · 평단 ${num(p.avg_price)}`,
+                        `장부 수량 ${num(p.qty)} · 평균 단가 ${num(p.avg_price)}`,
                         `계좌 ${scope(p)}`,
                       ],
                       consequence:
-                        '원장에 정정 행이 추가됩니다(기본값 = 평단이라 손익을 만들지 않습니다). 주문은 나가지 않습니다.',
+                        '장부에 정정 기록이 추가됩니다. 평균 단가로 정정하면 손익은 생기지 않습니다. 주문은 내지 않습니다.',
                       args: {
                         strategyId: p.strategy_id, symbol: p.symbol,
                         broker: p.broker, account: p.account, store,
                       },
                       fields: [{
                         name: 'reason',
-                        label: '사유 (원장에 남습니다)',
+                        label: '사유 (장부에 기록됩니다)',
                         required: true,
-                        placeholder: '예: 키움 누적 재진술 중복 계상',
+                        placeholder: '예: 중복 기록 정정',
                       }],
                       confirmLabel: '정정',
                     })}
@@ -435,8 +435,8 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
         <div className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] text-rose-700">
           <AlertTriangle size={12} className="mt-0.5 flex-shrink-0" />
           <span>
-            매매가 멈춰 있습니다 — 원장 대조가 어긋났거나 사람이 정지시켰습니다.
-            아래 이벤트에서 사유를 확인하고 설정에서 해제하십시오.
+            매매가 중지되어 있습니다. 장부와 실제 잔고가 다르거나 직접 중지한 상태입니다.
+            아래 이벤트에서 사유를 확인한 뒤 설정에서 다시 시작해 주세요.
           </span>
         </div>
       )}
@@ -444,9 +444,9 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
         <div className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-700">
           <AlertTriangle size={12} className="mt-0.5 flex-shrink-0" />
           <span>
-            {data!.haltedCurrencies!.join(' · ')} 의 하루 손실 한도에 닿아 <b>그 통화의 신규 매수만</b>{' '}
-            멈췄습니다. 손절·익절과 다른 통화는 그대로 돌고, 실현손익이 한도 안으로 돌아오면{' '}
-            <b>스스로 풀립니다</b> — 해제 조작이 필요하지 않습니다.
+            {data!.haltedCurrencies!.join(' · ')} 의 하루 손실 한도에 닿아 <b>해당 통화의 신규 매수만</b>{' '}
+            중지했습니다. 손절과 익절, 다른 통화의 매매는 계속하며, 실현 손익이 한도 안으로 돌아오면{' '}
+            <b>자동으로 다시 시작합니다</b> — 따로 해제하지 않아도 됩니다.
           </span>
         </div>
       )}
@@ -484,7 +484,7 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
                 {/* Null on purpose when any holding has no price. A partial sum reads as the whole. */}
                 <div className={`text-sm font-bold ${
                   un?.total == null ? 'text-slate-400' : tone(un.total)}`}>
-                  {un?.total == null ? '가격 미조회' : money(un.total, cur)}
+                  {un?.total == null ? '가격 없음' : money(un.total, cur)}
                 </div>
                 <div className="text-[10px] text-slate-400">
                   {un?.unpriced?.length
@@ -500,7 +500,7 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
                   <div className={`text-sm font-bold ${tone(slot.transferred.total.pnl)}`}>
                     {money(slot.transferred.total.pnl, cur)}
                   </div>
-                  <div className="text-[10px] text-slate-400">매도 아님 · 합산 금지</div>
+                  <div className="text-[10px] text-slate-400">매도가 아니므로 합산하지 않음</div>
                 </div>
               )}
             </div>
@@ -514,7 +514,7 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
           있는 것에 대한 답은 '이번 구간' 쪽이다. */}
       <Section title="보유" count={holdings.length}>
         <Table
-          head={['전략', '종목', '수량', '평단', '이번 구간', '누적 실현', '상태', '']}
+          head={['전략', '종목', '수량', '평균 단가', '이번 구간', '누적 실현', '상태', '']}
           empty="보유 중인 포지션이 없습니다."
           rows={holdings.map(p => [
             String(p.strategy_id ?? ''),
@@ -541,12 +541,12 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
                 title: `${p.symbol} 를 시장가로 청산합니다`,
                 facts: [
                   `전략 ${p.strategy_id} · 종목 ${p.symbol}`,
-                  `수량 ${num(p.qty)} · 평단 ${num(p.avg_price)}`,
+                  `수량 ${num(p.qty)} · 평균 단가 ${num(p.avg_price)}`,
                   `계좌 ${scope(p)}`,
                 ],
                 consequence: realOrders
                   ? '시장가 매도 주문을 냅니다.'
-                  : '장부에서 즉시 체결로 처리합니다.',
+                  : '장부에서 바로 체결로 처리합니다.',
                 real: realOrders,
                 args: {
                   strategyId: p.strategy_id, symbol: p.symbol,
@@ -561,22 +561,22 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
         {holdings.length > 1 && (
           <div className="mt-1.5 flex justify-end">
             <RowAction
-              label={`이 목록 전부 청산 (${holdings.length}건)`}
+              label={`목록 모두 청산 (${holdings.length}건)`}
               danger={realOrders}
               onClick={() => setPending({
                 module: moduleName,
                 action: 'liquidate_all',
-                title: '보유 전부를 시장가로 청산합니다',
+                title: '보유 종목을 모두 시장가로 청산합니다',
                 facts: [
                   `대상 ${holdings.length}건 — ${holdings.map(h => String(h.symbol)).join(', ')}`,
                   `계좌 ${Array.from(new Set(holdings.map(scope))).join(' · ')}`,
                 ],
                 consequence: realOrders
                   ? '각 종목에 시장가 매도 주문을 냅니다.'
-                  : '장부에서 전부 즉시 체결로 처리합니다.',
+                  : '장부에서 모두 바로 체결로 처리합니다.',
                 real: realOrders,
                 args: { orderType: 'market', store },
-                confirmLabel: '전부 청산',
+                confirmLabel: '모두 청산',
               })}
             />
           </div>
@@ -594,7 +594,7 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
           It is not a holding, so it is not listed as one. */}
       <Section title="청산 완료" count={closed.length}>
         <Table
-          head={['전략', '종목', '실현손익', '상태']}
+          head={['전략', '종목', '실현 손익', '상태']}
           empty="청산된 매매가 없습니다."
           rows={closed.map(p => [
             String(p.strategy_id ?? ''),
@@ -629,7 +629,7 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
       <Section title="체결" count={ledger.length}>
         <Table
           maxH="max-h-72"
-          head={['시각', '전략', '종목', '방향', '수량', '가격', '수수료', '실현손익', '출처']}
+          head={['시각', '전략', '종목', '방향', '수량', '가격', '수수료', '실현 손익', '출처']}
           empty="체결이 없습니다."
           rows={ledger.map(l => [
             when(l.ts_ms),
@@ -645,11 +645,11 @@ export function TradingLedgerSection({ moduleName }: { moduleName: string }) {
         />
       </Section>
 
-      <Section title="종목관리" count={screened.length}>
+      <Section title="종목 관리" count={screened.length}>
         <Table
           maxH="max-h-64"
           head={['매매', '종목', '편입', '마지막 확인']}
-          empty="화면에 올라온 종목이 없습니다 — 종목관리 스케줄이 아직 안 돌았거나 순위가 비었습니다."
+          empty="표시할 종목이 없습니다. 종목 관리 스케줄이 아직 실행되지 않았거나 순위 자료가 없습니다."
           rows={screened.map(r => [
             String(r.trade ?? ''),
             String(r.symbol ?? ''),
@@ -707,7 +707,7 @@ function DecisionLog({ rows, when }: { rows: Row[]; when: (ms: any) => string })
   if (!rows.length) {
     return (
       <p className="px-1 py-3 text-[11px] text-slate-400 italic">
-        판단 기록이 아직 없습니다 — 루프가 한 번 돌면 매매마다 한 줄씩 남습니다.
+        아직 판단 기록이 없습니다. 매매를 한 번 실행하면 기록됩니다.
       </p>
     );
   }
@@ -788,7 +788,7 @@ function DecisionLog({ rows, when }: { rows: Row[]; when: (ms: any) => string })
             </div>
             <Table
               maxH="max-h-64"
-              head={['시각', '판단', '주문·체결', '가격', '평단', '수익률', '이유']}
+              head={['시각', '판단', '주문·체결', '가격', '평균 단가', '수익률', '이유']}
               empty=""
               rows={body}
             />

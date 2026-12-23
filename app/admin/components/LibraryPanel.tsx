@@ -98,8 +98,8 @@ export function LibraryPanel({ hubContext }: { hubContext?: LibraryHubContext } 
 
   const handleDelete = useCallback(async (ref: LibraryReferencePb) => {
     const ok = await confirmDialog({
-      title: 'Reference 삭제',
-      message: `"${ref.name}" 및 모든 Source 가 삭제됩니다. 진행하시겠습니까?`,
+      title: '자료 그룹 삭제',
+      message: `"${ref.name}" 그룹과 그 안의 자료가 모두 삭제됩니다. 삭제하시겠습니까?`,
       okLabel: '삭제',
       danger: true,
     });
@@ -136,7 +136,7 @@ export function LibraryPanel({ hubContext }: { hubContext?: LibraryHubContext } 
           onClick={() => setCreating(c => !c)}
           className="flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors"
         >
-          <Plus size={11} /> {creating ? '취소' : '새 Reference'}
+          <Plus size={11} /> {creating ? '취소' : '새 자료 그룹'}
         </button>
       </div>
 
@@ -157,13 +157,13 @@ export function LibraryPanel({ hubContext }: { hubContext?: LibraryHubContext } 
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label htmlFor={descId} className="text-[11px] font-bold text-slate-600">설명 (옵션)</label>
+            <label htmlFor={descId} className="text-[11px] font-bold text-slate-600">설명 (선택)</label>
             <input
               id={descId}
               type="text"
               value={newDescription}
               onChange={e => setNewDescription(e.target.value)}
-              placeholder="이 그룹의 자료 설명 (선택)"
+              placeholder="이 그룹에 넣을 자료 설명"
               className="w-full px-2 py-1.5 text-[12px] border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
               name="newRefDesc"
               autoComplete="off"
@@ -187,8 +187,8 @@ export function LibraryPanel({ hubContext }: { hubContext?: LibraryHubContext } 
           </div>
         ) : refs.length === 0 ? (
           <p className="text-[12px] text-slate-400 italic text-center py-8 px-3">
-            Reference 가 없습니다.<br />
-            "새 Reference" 버튼으로 자료 그룹을 만들어주세요.
+            자료 그룹이 없습니다.<br />
+            "새 자료 그룹" 버튼으로 만들어 주세요.
           </p>
         ) : (
           <RowActions>

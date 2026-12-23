@@ -76,15 +76,15 @@ function grpcCodeToHttp(code: number): number {
 /** 사용자 친화 한국어 메시지 (HTTP status 별 default). 도메인 메시지는 err.details 우선. */
 function defaultMessageFor(status: number): string {
   switch (status) {
-    case 400: return '요청 인자가 잘못되었습니다.';
+    case 400: return '요청 값이 올바르지 않습니다.';
     case 401: return '인증이 필요합니다.';
     case 403: return '권한이 없습니다.';
     case 404: return '대상을 찾을 수 없습니다.';
     case 409: return '이미 존재하거나 충돌이 발생했습니다.';
-    case 429: return '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.';
+    case 429: return '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.';
     case 499: return '요청이 취소되었습니다.';
     case 501: return '아직 구현되지 않은 기능입니다.';
-    case 503: return '일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해주세요.';
+    case 503: return '일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.';
     case 504: return '응답 시간이 초과되었습니다.';
     case 500:
     default:

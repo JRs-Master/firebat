@@ -148,7 +148,7 @@ export function NotesPanel({
   const handleDelete = async (note: Note) => {
     const ok = await confirmDialog({
       title: '노트 삭제',
-      message: `"${note.title || note.slug}" 노트를 삭제합니다. 복구 불가.`,
+      message: `"${note.title || note.slug}" 노트를 삭제합니다. 삭제한 노트는 복구할 수 없습니다.`,
       okLabel: '삭제',
       cancelLabel: '취소',
       danger: true,
@@ -194,10 +194,10 @@ export function NotesPanel({
 
       <div className="flex-1 overflow-y-auto overscroll-contain">
         {loading && notes.length === 0 ? (
-          <p className="px-3 py-4 text-[11px] text-slate-400">로드 중...</p>
+          <p className="px-3 py-4 text-[11px] text-slate-400">불러오는 중...</p>
         ) : notes.length === 0 ? (
           <p className="px-3 py-4 text-[11px] text-slate-400 italic">
-            {query ? '매칭 없음' : '노트 없음. + 버튼으로 추가'}
+            {query ? '검색 결과가 없습니다' : '노트가 없습니다. + 버튼으로 추가해 주세요'}
           </p>
         ) : (
           <RowActions>
@@ -262,7 +262,7 @@ export function NotesPanel({
                         )}
                       </div>
                       <div className="text-[11px] text-slate-700 whitespace-pre-wrap break-words font-mono leading-relaxed">
-                        {detail.content || '(빈 본문)'}
+                        {detail.content || '(내용 없음)'}
                       </div>
                     </div>
                   )}
@@ -306,14 +306,14 @@ function NoteModal({ existing, hubContext, onClose, onSaved }: { existing: Note 
     title: z.string(),
     content: z.string(),
   }).refine((v) => v.title.trim().length > 0 || v.content.trim().length > 0, {
-    message: '제목 또는 본문 필수',
+    message: '제목이나 본문을 입력해 주세요',
     path: ['title'],
   });
 
   const submit = async () => {
     const parsed = validateForm(noteSchema, { title, content });
     if (!parsed.success) {
-      setError(Object.values(parsed.errors)[0] ?? '제목 또는 본문 필수');
+      setError(Object.values(parsed.errors)[0] ?? '제목이나 본문을 입력해 주세요');
       return;
     }
     setError('');
@@ -354,7 +354,7 @@ function NoteModal({ existing, hubContext, onClose, onSaved }: { existing: Note 
             />
           </div>
           <div>
-            <label className="text-[11px] font-bold text-slate-600 block mb-1" htmlFor={contentId}>본문 (markdown OK)</label>
+            <label className="text-[11px] font-bold text-slate-600 block mb-1" htmlFor={contentId}>본문 (마크다운 사용 가능)</label>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -364,12 +364,12 @@ function NoteModal({ existing, hubContext, onClose, onSaved }: { existing: Note 
             />
           </div>
           <div>
-            <label className="text-[11px] font-bold text-slate-600 block mb-1" htmlFor={tagsRawId}>태그 (콤마 분리)</label>
+            <label className="text-[11px] font-bold text-slate-600 block mb-1" htmlFor={tagsRawId}>태그 (쉼표로 구분)</label>
             <input
               type="text"
               value={tagsRaw}
               onChange={(e) => setTagsRaw(e.target.value)}
-              placeholder="태그 (콤마, 선택)"
+              placeholder="태그 (쉼표로 구분, 선택)"
               className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500" name="tagsRaw" autoComplete="off" id={tagsRawId}
             />
           </div>

@@ -71,7 +71,7 @@ export function CmsFullPage({ onClose, onBack }: Props) {
           </button>
         )}
         <div className="font-medium text-slate-900 text-sm">CMS 설정</div>
-        <div className="text-xs text-slate-500 ml-2 hidden sm:block">사이트 디자인·레이아웃·SEO 통합</div>
+        <div className="text-xs text-slate-500 ml-2 hidden sm:block">사이트 디자인, 레이아웃, SEO</div>
         <div className="flex-1" />
         {/* Viewport 토글 — PC / 태블릿 / 모바일 (PC 만 노출) */}
         <div className="hidden md:flex items-center gap-0.5 bg-white border border-slate-300 rounded p-0.5">
@@ -169,7 +169,7 @@ export function CmsFullPage({ onClose, onBack }: Props) {
                   key={iframeKey}
                   src={previewPath}
                   className="w-full h-full border-0 block"
-                  title="CMS 라이브 미리보기"
+                  title="CMS 실시간 미리보기"
                   sandbox="allow-same-origin allow-scripts allow-forms"
                 />
               </div>

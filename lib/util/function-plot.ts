@@ -181,7 +181,7 @@ export function compileExpression(src: string): { fn?: Fn1; error?: string } {
   if (typeof fn === 'string') return { error: fn };
   if (pos !== toks.length) {
     const rest = toks.slice(pos).map((t) => (t as any).v).join(' ');
-    return { error: `해석 안 된 꼬리: "${rest}"` };
+    return { error: `해석할 수 없는 부분: "${rest}"` };
   }
   return { fn };
 }

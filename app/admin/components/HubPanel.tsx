@@ -82,7 +82,7 @@ export function HubPanel() {
   const handleDelete = useCallback(async (instance: HubInstancePb) => {
     const ok = await confirmDialog({
       title: 'Hub 삭제',
-      message: `"${instance.name}" (slug: ${instance.slug}) 의 모든 대화와 메시지가 같이 삭제됩니다. 진행하시겠습니까?`,
+      message: `"${instance.name}" (slug: ${instance.slug}) 의 대화와 메시지가 모두 삭제됩니다. 삭제하시겠습니까?`,
       okLabel: '삭제',
       danger: true,
     });
@@ -169,8 +169,8 @@ export function HubPanel() {
                   className="w-3.5 h-3.5 mt-0.5 border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
                 <div className="flex flex-col">
-                  <span className="font-semibold">위젯 (임베드 챗봇)</span>
-                  <span className="text-[10px] text-slate-400">익명 방문자용. 허용 자료·모듈만 노출되는 제한 세트.</span>
+                  <span className="font-semibold">위젯 (사이트에 넣는 챗봇)</span>
+                  <span className="text-[10px] text-slate-400">방문자용입니다. 허용한 자료와 모듈만 사용할 수 있습니다.</span>
                 </div>
               </label>
               <label className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer">
@@ -183,8 +183,8 @@ export function HubPanel() {
                   className="w-3.5 h-3.5 mt-0.5 border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
                 <div className="flex flex-col">
-                  <span className="font-semibold">테넌트 (풀 워크스페이스)</span>
-                  <span className="text-[10px] text-slate-400">admin 과 같은 도구 세트 (설정 관리 제외). 실주문 등 승인 필요 액션은 계속 차단됩니다.</span>
+                  <span className="font-semibold">작업 공간 (전체 기능)</span>
+                  <span className="text-[10px] text-slate-400">관리자와 같은 도구를 사용합니다. 설정은 바꿀 수 없으며, 실제 주문처럼 승인이 필요한 작업은 차단됩니다.</span>
                 </div>
               </label>
             </div>
@@ -196,7 +196,7 @@ export function HubPanel() {
           >
             생성
           </button>
-          <p className="text-[10px] text-slate-400">생성 후 상세 화면에서 system prompt / 허용 자료 / 허용 모듈 / 허용 도메인 설정</p>
+          <p className="text-[10px] text-slate-400">만든 뒤 상세 화면에서 역할, 허용 자료, 허용 모듈, 허용 도메인을 설정합니다</p>
         </div>
       )}
 
@@ -208,8 +208,8 @@ export function HubPanel() {
           </div>
         ) : instances.length === 0 ? (
           <p className="text-[12px] text-slate-400 italic text-center py-8 px-3">
-            Hub 가 없습니다.<br />
-            "새 Hub" 버튼으로 인스턴스를 만들어주세요.
+            Hub가 없습니다.<br />
+            "새 Hub" 버튼으로 만들어 주세요.
           </p>
         ) : (
           <RowActions>
@@ -236,7 +236,7 @@ export function HubPanel() {
                     <span className={`w-1.5 h-1.5 rounded-full ${inst.enabled ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                     <span className="text-[13px] font-semibold text-slate-700 truncate">{inst.name}</span>
                     {inst.kind === 'tenant' && (
-                      <span className="shrink-0 px-1 py-px text-[9px] font-bold rounded bg-blue-50 border border-blue-200 text-blue-600">테넌트</span>
+                      <span className="shrink-0 px-1 py-px text-[9px] font-bold rounded bg-blue-50 border border-blue-200 text-blue-600">작업 공간</span>
                     )}
                   </div>
                   <div className="text-[10px] text-slate-400 truncate mt-0.5 font-mono">{inst.slug}</div>

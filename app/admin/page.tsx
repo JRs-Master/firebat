@@ -649,7 +649,7 @@ function ThinkingBlock({
         .filter((s) => s && !/^\[(도구 호출:|계획 정리)/.test(s))
     : [];
   if (!isActive && !isComplete && !thinkingText) return null;
-  const label = statusText || (isActive ? '생각중...' : (isComplete ? '답변완료' : ''));
+  const label = statusText || (isActive ? '생각 중...' : (isComplete ? '답변 완료' : ''));
   // 마지막 문장 하나만, 애니메이션 없이 **제자리 교체** (2026-08-10 사용자 최종 — 올라오는
   // 모션조차 "흐르는 느낌"이라 산만했다). 문장이 바뀌면 그 줄의 글자만 바뀐다. 전문은 턴
   // 아카이브 몫.
@@ -1351,7 +1351,7 @@ function MessageBubbleInner({ msg, loading, onSuggestion, onLockSuggestion, onAp
       <div className="flex flex-col gap-1 flex-1 min-w-0 sm:pt-3">
         <div className="flex flex-col gap-3 w-full">
           {/* thinking — 버블 상단에 항상 표시. spinner = thinking 또는 streaming 또는 executing 중.
-              완료 후엔 spinner 꺼지고 "답변완료" 라벨 유지 (옛 sentinel DONE 시점). */}
+              완료 후엔 spinner 꺼지고 "답변 완료" 라벨 유지 (옛 sentinel DONE 시점). */}
           {(() => {
             const active = !!(msg.isThinking || msg.streaming || msg.executing);
             const complete = !active && msg.thinkingText === THINKING_STATUS.DONE;
@@ -2296,7 +2296,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
         headers: { 'Content-Type': 'application/json', 'X-Api-Token': hubContext.apiToken, 'X-Session-Id': hubSessionId },
         body: JSON.stringify(body),
       });
-      return res.json().catch(() => ({ success: false, error: '응답 파싱 실패' }));
+      return res.json().catch(() => ({ success: false, error: '응답을 읽지 못했습니다' }));
     } : null;
 
     const skillMatch = path.match(/^(?:user|system)\/skills\/([^/]+)\.md$/);
@@ -2353,7 +2353,7 @@ export function ConsolePage({ hubContext }: { hubContext?: HubContext }) {
           },
           save: async (content: string) => {
             let config: unknown;
-            try { config = JSON.parse(content); } catch { throw new Error('JSON 파싱 실패 — 저장하려면 유효한 JSON 이어야 합니다.'); }
+            try { config = JSON.parse(content); } catch { throw new Error('JSON 형식이 올바르지 않아 저장할 수 없습니다.'); }
             const r = await hubPost('templates', { op: 'save', slug, config });
             if (!r.success) throw new Error(r.error || '템플릿 저장 실패');
           },

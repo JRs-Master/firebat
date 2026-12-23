@@ -130,8 +130,8 @@ export function ProjectThemeModal({ project, onClose }: { project: string; onClo
           </button>
         </div>
         <p className="mb-4 text-[11px] leading-relaxed text-slate-500">
-          이 프로젝트에 속한 페이지에만 적용됩니다. 비워 두면 사이트 설정을 그대로 물려받습니다.
-          앱(<code>kind: app</code>) 페이지는 사이트 크롬이 없어 영향을 받지 않습니다.
+          이 프로젝트에 속한 페이지에만 적용됩니다. 비워 두면 사이트 설정을 따릅니다.
+          앱(<code>kind: app</code>) 페이지에는 적용되지 않습니다.
         </p>
 
         {loading ? (
@@ -157,7 +157,7 @@ export function ProjectThemeModal({ project, onClose }: { project: string; onClo
                   <input
                     type="text"
                     aria-label={`${label} 값`}
-                    placeholder="상속"
+                    placeholder="사이트 설정"
                     value={vars[key] ?? ''}
                     onChange={e => setVars(v => ({ ...v, [key]: e.target.value }))}
                     className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 font-mono text-[11px]"
@@ -166,7 +166,7 @@ export function ProjectThemeModal({ project, onClose }: { project: string; onClo
                     <button
                       type="button"
                       aria-label={`${label} 되돌리기`}
-                      title="상속으로 되돌리기"
+                      title="사이트 설정으로 되돌리기"
                       onClick={() => setVars(v => { const n = { ...v }; delete n[key]; return n; })}
                       className="shrink-0 text-slate-300 hover:text-slate-500"
                     >
@@ -182,7 +182,7 @@ export function ProjectThemeModal({ project, onClose }: { project: string; onClo
                 본문 최대 폭
                 <input
                   type="text"
-                  placeholder="상속 (예: 900px)"
+                  placeholder="사이트 설정 (예: 900px)"
                   value={maxWidth}
                   onChange={e => setMaxWidth(e.target.value)}
                   className="mt-1 w-full rounded border border-slate-200 px-2 py-1 font-mono text-[11px]"
@@ -193,7 +193,7 @@ export function ProjectThemeModal({ project, onClose }: { project: string; onClo
                   {h.toUpperCase()} 스타일
                   <input
                     type="text"
-                    placeholder="상속 (예: font-weight:800)"
+                    placeholder="사이트 설정 (예: font-weight:800)"
                     value={heading[h]}
                     onChange={e => setHeading(s => ({ ...s, [h]: e.target.value }))}
                     className="mt-1 w-full rounded border border-slate-200 px-2 py-1 font-mono text-[11px]"
@@ -206,7 +206,7 @@ export function ProjectThemeModal({ project, onClose }: { project: string; onClo
               추가 CSS
               <textarea
                 rows={4}
-                placeholder="이 프로젝트 페이지에만 들어갈 CSS"
+                placeholder="이 프로젝트 페이지에만 적용할 CSS"
                 value={css}
                 onChange={e => setCss(e.target.value)}
                 className="mt-1 w-full rounded border border-slate-200 px-2 py-1 font-mono text-[11px]"

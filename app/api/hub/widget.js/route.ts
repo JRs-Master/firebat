@@ -263,7 +263,7 @@ const WIDGET_JS = `(function() {
             var reply = (data && data.reply) ? data.reply : '';
             if (data && data.error) appendMsg('error', String(data.error));
             else if (reply) appendMsg('ai', reply);
-            else appendMsg('ai', '(응답 영역 비어있습니다)');
+            else appendMsg('ai', '(답변이 비어 있습니다)');
           } else if (event === 'error') {
             loadingEl.remove();
             appendMsg('error', (data && data.error) ? data.error : '오류');
@@ -273,7 +273,7 @@ const WIDGET_JS = `(function() {
 
       if (!gotResult && loadingEl.parentNode) {
         loadingEl.remove();
-        appendMsg('error', '응답 영역 받지 못했습니다.');
+        appendMsg('error', '답변을 받지 못했습니다.');
       }
     } catch (err) {
       loadingEl.remove();

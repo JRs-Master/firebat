@@ -54,7 +54,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   try {
     body = await req.json();
   } catch {
-    return jsonResponse(400, { error: '요청 본문이 잘못됐습니다.' });
+    return jsonResponse(400, { error: '요청 형식이 올바르지 않습니다.' });
   }
   const userMessage = (body?.message ?? '').toString().trim();
   if (!userMessage) {
@@ -155,7 +155,7 @@ function streamResponse(args: {
               '🔥 **Firebat Just Imagine. Firebat runs.**\n\n' +
               '이 챗봇은 무단으로 임베드되어 있습니다. ' +
               '직접 만든 AI 어시스턴트를 본인 사이트에 설치하고 싶으시다면 ' +
-              '[firebat.co.kr](https://firebat.co.kr) 에서 무료로 시작하실 수 있습니다.',
+              '[firebat.co.kr](https://firebat.co.kr) 에서 무료로 시작할 수 있습니다.',
             suggestions: ['firebat.co.kr 둘러보기'],
           });
         } else {

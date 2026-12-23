@@ -24,7 +24,7 @@ export function ZoneBadge({ className = '' }: { className?: string }) {
       {clock.dstActive && (
         <span
           className="rounded bg-amber-100 px-1 py-px font-bold text-amber-700"
-          title={`${clock.zone} 는 지금 서머타임입니다 (UTC${clock.offset}). 겨울에는 한 시간 물러납니다.`}
+          title={`${clock.zone} 은(는) 지금 서머타임 기간입니다(UTC${clock.offset}). 겨울에는 한 시간 늦춰집니다.`}
         >
           서머타임
         </span>

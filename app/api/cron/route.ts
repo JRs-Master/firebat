@@ -20,7 +20,7 @@ export const POST = withAuth(async (req: NextRequest) => {
   if (!jobId) return NextResponse.json({ error: 'jobId 필요' }, { status: 400 });
   // fire-and-forget — 긴 LLM 호출 대기 안 함. 클라이언트는 cron-logs SSE 또는 폴링으로 결과 확인
   void runNow({ jobId });
-  return NextResponse.json({ success: true, message: '잡 트리거됨. cron-logs 에서 결과 확인.' });
+  return NextResponse.json({ success: true, message: '실행을 시작했습니다. 결과는 실행 로그에서 확인할 수 있습니다.' });
 });
 
 /** GET /api/cron — 크론 잡 목록 + 실행 로그 + 페이지 열기 알림.

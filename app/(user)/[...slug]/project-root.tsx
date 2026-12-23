@@ -119,7 +119,7 @@ export async function ProjectRootView({ projectName, pageSlugs, currentPage = 1 
         <section className="firebat-cms-content" style={{ paddingTop: '8px', paddingBottom: '64px' }}>
           <CmsPageList
             pages={pagedPosts}
-            emptyMessage="이 프로젝트엔 아직 발행된 글이 없습니다."
+            emptyMessage="이 프로젝트에는 아직 발행된 글이 없습니다."
             variant={cms.layout?.pageList?.cardVariant}
           />
           <CmsPagination basePath={`/${projectName}`} currentPage={currentPage} totalPages={totalPages} />

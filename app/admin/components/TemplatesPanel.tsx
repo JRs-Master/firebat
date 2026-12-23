@@ -106,7 +106,7 @@ export function TemplatesPanel({
     if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
       await alertDialog({
         title: '잘못된 slug',
-        message: 'slug 는 영숫자·하이픈·언더스코어만 가능합니다.',
+        message: 'slug에는 영문, 숫자, 하이픈, 언더스코어만 사용할 수 있습니다.',
         danger: true,
       });
       return;
@@ -138,7 +138,7 @@ export function TemplatesPanel({
   const handleDelete = useCallback(async (slug: string) => {
     if (!await confirmDialog({
       title: '템플릿 삭제',
-      message: `"${slug}" 템플릿을 삭제하시겠습니까? 기존 페이지는 영향 없음 (템플릿은 다음 발행부터 적용).`,
+      message: `"${slug}" 템플릿을 삭제하시겠습니까? 이미 발행한 페이지는 바뀌지 않습니다.`,
       danger: true,
       okLabel: '삭제',
     })) return;
@@ -166,7 +166,7 @@ export function TemplatesPanel({
       </div>
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <p className="px-3 py-3 text-[11px] text-slate-400 italic">로딩 중...</p>
+          <p className="px-3 py-3 text-[11px] text-slate-400 italic">불러오는 중...</p>
         ) : templates.length === 0 ? (
           <div className="px-3 py-6 text-center">
             <p className="text-[11px] text-slate-400 mb-2">등록된 템플릿이 없습니다.</p>
@@ -224,7 +224,7 @@ export function TemplatesPanel({
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden" onMouseDown={e => e.stopPropagation()}>
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
               <h3 className="text-sm font-bold text-slate-800">새 템플릿</h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">slug 입력 → 빈 template.json 생성 후 모나코 에디터로 편집</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">slug 입력 → 템플릿을 만든 뒤 편집</p>
             </div>
             <div className="px-5 py-4 flex flex-col gap-3">
               <label htmlFor={newSlugId} className="sr-only">템플릿 slug</label>

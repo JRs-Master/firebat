@@ -19,7 +19,7 @@ export default function AdminError({
       <div className="text-center max-w-md">
         <div className="text-5xl font-extrabold text-red-600 leading-none mb-2">!</div>
         <h2 className="text-lg font-bold text-slate-900 m-0">
-          어드민 영역에서 문제가 발생했어요
+          관리자 화면에서 문제가 발생했습니다
         </h2>
         <p className="mt-2 text-sm text-slate-500 break-words">
           {error.message || '알 수 없는 오류'}

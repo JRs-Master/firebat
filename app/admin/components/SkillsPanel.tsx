@@ -28,7 +28,7 @@ interface SkillEntry {
 const SKILL_KINDS = ['design', 'tool-usage', 'procedure', 'persona', 'policy'];
 
 const starterBody = (slug: string) =>
-  `# ${slug}\n\n언제 쓰나: (이 매뉴얼이 적용되는 케이스)\n\n단계:\n1. ...\n2. ...\n\n출력/형식: ...\n`;
+  `# ${slug}\n\n사용할 때: (이 매뉴얼을 적용할 경우)\n\n단계:\n1. ...\n2. ...\n\n출력/형식: ...\n`;
 
 export type SkillsHubContext = { slug: string; apiToken: string; sessionId: string };
 
@@ -96,7 +96,7 @@ export function SkillsPanel({
     const slug = newSlug.trim();
     if (!slug) return;
     if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
-      await alertDialog({ title: '잘못된 slug', message: 'slug 는 영숫자·하이픈·언더스코어만 가능합니다.', danger: true });
+      await alertDialog({ title: '잘못된 slug', message: 'slug에는 영문, 숫자, 하이픈, 언더스코어만 사용할 수 있습니다.', danger: true });
       return;
     }
     if (skills.some(s => s.slug === slug)) {
@@ -122,7 +122,7 @@ export function SkillsPanel({
 
   const handleDelete = useCallback(async (slug: string, source: string) => {
     if (source === 'system') {
-      await alertDialog({ title: '삭제 불가', message: '시스템(기본) 스킬은 repo 에서 관리합니다.', danger: true });
+      await alertDialog({ title: '삭제 불가', message: '기본 스킬은 삭제할 수 없습니다.', danger: true });
       return;
     }
     if (!await confirmDialog({ title: '스킬 삭제', message: `"${slug}" 스킬을 삭제하시겠습니까?`, danger: true, okLabel: '삭제' })) return;
@@ -150,7 +150,7 @@ export function SkillsPanel({
       </div>
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <p className="px-3 py-3 text-[11px] text-slate-400 italic">로딩 중...</p>
+          <p className="px-3 py-3 text-[11px] text-slate-400 italic">불러오는 중...</p>
         ) : skills.length === 0 ? (
           <div className="px-3 py-6 text-center">
             <p className="text-[11px] text-slate-400 mb-2">등록된 스킬이 없습니다.</p>
@@ -211,7 +211,7 @@ export function SkillsPanel({
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden" onMouseDown={e => e.stopPropagation()}>
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
               <h3 className="text-sm font-bold text-slate-800">새 스킬</h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">slug·kind 입력 → 빈 매뉴얼(.md) 생성 후 모나코로 편집</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">slug·kind 입력 → 매뉴얼(.md)을 만든 뒤 편집</p>
             </div>
             <div className="px-5 py-4 flex flex-col gap-3">
               <label htmlFor={newSlugId} className="sr-only">스킬 slug</label>
@@ -231,7 +231,7 @@ export function SkillsPanel({
                   value={newKind}
                   onChange={e => setNewKind(e.target.value)}
                   disabled={submitting}
-                  aria-label="스킬 kind"
+                  aria-label="스킬 종류"
                   className="flex-1 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   {SKILL_KINDS.map(k => <option key={k} value={k}>{k}</option>)}

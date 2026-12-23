@@ -19,7 +19,7 @@ const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
   ssr: false,
   loading: () => (
     <div className="flex-1 flex items-center justify-center bg-[#1e1e1e] text-slate-400 text-sm">
-      <Loader2 size={20} className="animate-spin mr-2" /> 에디터 로딩 중...
+      <Loader2 size={20} className="animate-spin mr-2" /> 에디터 불러오는 중...
     </div>
   ),
 });
@@ -29,7 +29,7 @@ const DiffEditor = dynamic(() => import('@monaco-editor/react').then(m => m.Diff
   ssr: false,
   loading: () => (
     <div className="flex items-center justify-center h-full bg-[#1e1e1e] text-slate-400 text-sm">
-      <Loader2 size={20} className="animate-spin mr-2" /> diff 로딩 중...
+      <Loader2 size={20} className="animate-spin mr-2" /> diff 불러오는 중...
     </div>
   ),
 });
@@ -233,7 +233,7 @@ export function FileEditor({ filePath, pageSlug, aiModel, onClose, onSaved, load
               text = JSON.stringify(spec, null, 2);
             } else {
               text = typeof data.spec === 'string' ? data.spec : JSON.stringify(data.spec, null, 2);
-              setError('PageSpec JSON 손상 — 수동 편집 또는 AI 로 복구하세요');
+              setError('페이지 내용이 손상되었습니다. 직접 수정하거나 AI로 복구해 주세요');
             }
           } else {
             text = data.content ?? '';
@@ -489,10 +489,10 @@ export function FileEditor({ filePath, pageSlug, aiModel, onClose, onSaved, load
               <>
                 {/* 복원 — 내 수정본(override) 삭제 → 기본(system) 버전 (restore 핸들러 주입 시만) */}
                 {restore && (
-                  <Tooltip label="기본(system) 버전으로 복원 — 내 수정본 삭제">
+                  <Tooltip label="내 수정본을 삭제하고 기본 버전으로 복원">
                     <button
                       onClick={async () => {
-                        if (!(await confirmDialog({ title: '복원', message: '내 수정본을 삭제하고 기본(system) 버전으로 되돌립니다.', okLabel: '복원', danger: true }))) return;
+                        if (!(await confirmDialog({ title: '복원', message: '내 수정본을 삭제하고 기본 버전으로 되돌립니다.', okLabel: '복원', danger: true }))) return;
                         try { await restore(); onSaved?.(); onClose(); } catch (e: any) { setError(e?.message ?? String(e)); }
                       }}
                       className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-bold bg-[#2d2d2d] text-slate-400 hover:bg-amber-600/20 hover:text-amber-300 border border-slate-700/40 transition-colors"
@@ -559,7 +559,7 @@ export function FileEditor({ filePath, pageSlug, aiModel, onClose, onSaved, load
           <div className={`flex-1 overflow-hidden ${isPageMode && previewOpen ? 'border-r border-slate-700/50' : ''}`}>
             {loading ? (
               <div className="flex-1 flex items-center justify-center h-full bg-[#1e1e1e] text-slate-400">
-                <Loader2 size={20} className="animate-spin mr-2" /> 로딩 중...
+                <Loader2 size={20} className="animate-spin mr-2" /> 불러오는 중...
               </div>
             ) : isMobileDevice ? (
               <div className="flex-1 flex flex-col items-center justify-center h-full bg-[#1e1e1e] text-center gap-2 px-6">
@@ -844,14 +844,14 @@ export function FileEditor({ filePath, pageSlug, aiModel, onClose, onSaved, load
                         className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-slate-600/30 transition-colors"
                       >
                         <code className="text-slate-400 font-bold">/thinking</code>
-                        <span className="text-slate-300">추론 강도 변경</span>
+                        <span className="text-slate-300">생각 단계 변경</span>
                       </button>
                       <button
                         onClick={() => { setLocalModel(null); setLocalThinking(null); setAiInstruction(''); setSlashOpen(null); }}
                         className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-amber-600/30 transition-colors border-t border-slate-700/60"
                       >
                         <code className="text-amber-400 font-bold">/reset</code>
-                        <span className="text-slate-300">기본값(어드민 설정)으로 복원</span>
+                        <span className="text-slate-300">기본값으로 복원</span>
                       </button>
                     </>
                   )}
@@ -879,9 +879,9 @@ export function FileEditor({ filePath, pageSlug, aiModel, onClose, onSaved, load
                     const levels = activeModel?.thinking?.levels ?? [];
                     return (
                       <div>
-                        <div className="px-3 py-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-700/60">추론 강도</div>
+                        <div className="px-3 py-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-700/60">생각 단계</div>
                         {levels.length === 0 ? (
-                          <div className="px-3 py-2 text-[10px] text-slate-500 italic">선택된 모델은 thinking 미지원</div>
+                          <div className="px-3 py-2 text-[10px] text-slate-500 italic">선택한 모델은 생각 단계를 지원하지 않습니다</div>
                         ) : levels.map(l => (
                           <button
                             key={l.value}
@@ -918,7 +918,7 @@ export function FileEditor({ filePath, pageSlug, aiModel, onClose, onSaved, load
                       if (e.key === 'Escape' && slashOpen) { e.preventDefault(); setSlashOpen(null); return; }
                       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); setSlashOpen(null); handleAiSubmit(); }
                     }}
-                    placeholder={isPageMode ? '"헤더 색 바꿔줘" 또는 "/" 로 명령어' : '수정할 내용 또는 "/" 로 명령어 (Enter 전송)'}
+                    placeholder={isPageMode ? '예: 헤더 색 바꿔줘 ("/"를 입력하면 명령어)' : '수정할 내용 입력 ("/"를 입력하면 명령어)'}
                     rows={2}
                     disabled={aiLoading}
                     aria-label="AI 수정 지시"

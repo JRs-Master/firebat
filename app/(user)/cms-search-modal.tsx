@@ -164,7 +164,7 @@ function SearchModal({ onClose }: { onClose: () => void }) {
               <p className="px-4 py-6 text-sm text-center" style={{ color: 'var(--cms-text-muted)' }}>2자 이상 입력해 주세요</p>
             )}
             {!tooShort && query.trim().length >= 2 && results.length === 0 && !loading && (
-              <p className="px-4 py-6 text-sm text-center" style={{ color: 'var(--cms-text-muted)' }}>매칭 없음</p>
+              <p className="px-4 py-6 text-sm text-center" style={{ color: 'var(--cms-text-muted)' }}>검색 결과가 없습니다</p>
             )}
             {!tooShort && query.trim().length === 0 && (
               <p className="px-4 py-6 text-sm text-center" style={{ color: 'var(--cms-text-muted)' }}>제목·본문·프로젝트 검색</p>

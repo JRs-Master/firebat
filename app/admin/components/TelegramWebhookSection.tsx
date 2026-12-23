@@ -69,7 +69,7 @@ export function TelegramWebhookSection() {
         { category: 'telegram' },
       );
       if (data.success) {
-        setMessage({ kind: 'ok', text: `등록 완료 — ${data.webhookUrl}` });
+        setMessage({ kind: 'ok', text: `등록 완료: ${data.webhookUrl}` });
         await refresh();
       } else {
         setMessage({ kind: 'err', text: data.error || '등록 실패' });
@@ -82,7 +82,7 @@ export function TelegramWebhookSection() {
   };
 
   const handleRemove = async () => {
-    if (!await confirmDialog({ title: '웹훅 해제', message: '웹훅을 해제하시겠습니까? 텔레그램 명령 수신이 중단됩니다.', danger: true, okLabel: '해제' })) return;
+    if (!await confirmDialog({ title: '웹훅 해제', message: '웹훅을 해제하시겠습니까? 해제하면 텔레그램으로 보낸 메시지를 받지 않습니다.', danger: true, okLabel: '해제' })) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -106,7 +106,7 @@ export function TelegramWebhookSection() {
   return (
     <div className="flex flex-col gap-3 pt-3 mt-2 border-t border-slate-200">
       <div className="flex items-center justify-between">
-        <span className="text-xs sm:text-sm font-bold text-slate-700">양방향 봇 (Webhook)</span>
+        <span className="text-xs sm:text-sm font-bold text-slate-700">텔레그램으로 대화하기 (웹훅)</span>
         <div className="flex items-center gap-2 text-[11px] sm:text-[12px]">
           {status?.active ? (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">
@@ -120,15 +120,15 @@ export function TelegramWebhookSection() {
             </span>
           )}
           {status && (
-            <span className="text-slate-500">owner: {status.ownerCount}명</span>
+            <span className="text-slate-500">사용자 {status.ownerCount}명</span>
           )}
         </div>
       </div>
 
       <p className="text-[10px] sm:text-xs text-slate-500 leading-relaxed">
-        등록 전 위에서 <code className="px-1 bg-slate-100 rounded text-slate-700">TELEGRAM_BOT_TOKEN</code>·<code className="px-1 bg-slate-100 rounded text-slate-700">TELEGRAM_OWNER_IDS</code> 를 채우세요.
-        OWNER_IDS = 텔레그램 user ID, comma 구분 (예: <code className="px-1 bg-slate-100 rounded">123456789,987654321</code>). @userinfobot 로 확인 가능.
-        등록 후 텔레그램에서 owner 가 메시지 보내면 AI 가 자동 응답합니다.
+        먼저 위에서 <code className="px-1 bg-slate-100 rounded text-slate-700">TELEGRAM_BOT_TOKEN</code>·<code className="px-1 bg-slate-100 rounded text-slate-700">TELEGRAM_OWNER_IDS</code>를 입력해 주세요.
+        OWNER_IDS에는 텔레그램 사용자 ID를 쉼표로 구분해 입력합니다(예: <code className="px-1 bg-slate-100 rounded">123456789,987654321</code>). ID는 @userinfobot에서 확인할 수 있습니다.
+        등록한 사용자가 텔레그램으로 메시지를 보내면 AI가 답장합니다.
       </p>
 
       {status?.active && status.url && (

@@ -130,7 +130,7 @@ export function LibrarySourceModal({
           ) : error ? (
             <p className="text-[12px] text-red-600 text-center py-12">{error}</p>
           ) : !source ? (
-            <p className="text-[12px] text-slate-400 italic text-center py-12">Source 가 없습니다.</p>
+            <p className="text-[12px] text-slate-400 italic text-center py-12">자료가 없습니다.</p>
           ) : (
             <div className="flex flex-col gap-4">
               {pages.map((pageText, idx) => (

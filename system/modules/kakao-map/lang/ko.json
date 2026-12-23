@@ -1,23 +1,23 @@
 {
   "error": {
-    "stdin_parse": "stdin JSON 파싱 실패",
-    "rest_key_missing": "KAKAO_REST_API_KEY 미설정 (카카오톡 모듈과 같은 REST 키)",
-    "action_required": "action 필수",
-    "address_required": "{{action}} 은 address 필수",
-    "reverse_lat_lon_required": "reverse-geocoding 은 lat/lon (number) 필수",
-    "keyword_required": "search-keyword 는 keyword 필수",
+    "stdin_parse": "입력한 JSON을 읽지 못했습니다.",
+    "rest_key_missing": "KAKAO_REST_API_KEY가 설정되지 않았습니다. 카카오톡 모듈과 같은 REST 키입니다.",
+    "action_required": "action이 필요합니다.",
+    "address_required": "{{action}}에는 address가 필요합니다.",
+    "reverse_lat_lon_required": "reverse-geocoding에는 lat과 lon(숫자)이 필요합니다.",
+    "keyword_required": "search-keyword에는 keyword가 필요합니다.",
     "unknown_action": "알 수 없는 action: {{action}}",
     "http_status": "HTTP {{status}}: {{body}}",
-    "json_parse": "JSON 파싱 실패",
+    "json_parse": "응답을 읽지 못했습니다.",
     "api_error": "API 오류: {{message}}",
-    "runtime": "예외: {{message}}",
-    "transcoord_xy_required": "transcoord 는 x·y 숫자가 필요합니다. inputCoord 단위의 값이며 위경도가 아닐 수 있습니다(TM·WTM 은 미터).",
+    "runtime": "오류: {{message}}",
+    "transcoord_xy_required": "transcoord에는 숫자로 된 x와 y가 필요합니다. inputCoord 좌표계의 값이므로 위경도가 아닐 수 있습니다(TM, WTM은 미터).",
     "coord_system_invalid": "{{field}} 값이 올바르지 않습니다. 사용 가능: {{systems}}",
-    "category_code_invalid": "카테고리 그룹 코드 \"{{code}}\" 를 찾을 수 없습니다. 사용 가능: {{codes}}",
-    "distance_sort_needs_center": "sort:\"distance\" 는 중심 좌표가 있어야 합니다. lat_center·lon_center 를 함께 주십시오.",
-    "category_area_required": "카테고리 검색({{code}})에는 검색 범위가 필요합니다. lat_center·lon_center(+radius) 또는 rect 중 하나를 주십시오 — 전국 단위 조회는 지원되지 않습니다.",
-    "route_coords_required": "길찾기에는 출발·도착 좌표가 모두 필요합니다. 빠진 값: {{missing}}",
-    "route_not_found": "{{action}} 경로를 찾지 못했습니다 (status: {{status}}). 출발지·도착지가 같거나, 주변 도로·정류장이 없거나, 두 지점이 너무 멀 때 이 값이 옵니다.",
-    "static_map_center_required": "정적 지도에는 중심 좌표(centerLat·centerLon) 또는 markers 중 하나가 필요합니다. 둘 다 없으면 어디를 그릴지 정할 수 없습니다."
+    "category_code_invalid": "카테고리 그룹 코드를 찾을 수 없습니다: \"{{code}}\". 사용 가능: {{codes}}",
+    "distance_sort_needs_center": "sort:\"distance\"에는 중심 좌표가 필요합니다. lat_center와 lon_center를 함께 입력해 주세요.",
+    "category_area_required": "카테고리 검색({{code}})에는 검색 범위가 필요합니다. lat_center와 lon_center(+radius) 또는 rect를 입력해 주세요. 전국 단위로는 조회할 수 없습니다.",
+    "route_coords_required": "길찾기에는 출발지와 도착지 좌표가 모두 필요합니다. 누락된 값: {{missing}}",
+    "route_not_found": "{{action}} 경로를 찾지 못했습니다 (status: {{status}}). 출발지와 도착지가 같거나, 주변에 도로나 정류장이 없거나, 두 지점이 너무 멀 때 발생합니다.",
+    "static_map_center_required": "정적 지도에는 중심 좌표(centerLat, centerLon) 또는 markers가 필요합니다."
   }
 }
