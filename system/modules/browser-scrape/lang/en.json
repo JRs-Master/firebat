@@ -1,18 +1,24 @@
 {
   "error": {
-    "url_required": "data.url field is required.",
+    "url_required": "Give the address to read (url).",
     "target_required": "A screenshot needs either a url or inline html.",
+    "url_scheme": "Only http and https addresses can be opened.",
     "selector_not_found": "No element matches the selector: {{selector}}",
+    "http_status": "The site refused with {{status}}: {{url}}",
+    "page_timeout": "The page did not open within {{seconds}} seconds.",
+    "busy": "Another page is being opened. Try again shortly.",
+    "unreachable": "The browser server cannot be reached.",
+    "no_reply": "The browser server sent no result.",
     "runtime": "{{message}}"
   },
   "settings": {
+    "remote": {
+      "label": "Browser server",
+      "description": "SSH host name of the server that runs Chrome."
+    },
     "timeout": {
       "label": "Timeout (ms)",
       "description": "Maximum page-load duration."
-    },
-    "headless": {
-      "label": "Headless mode",
-      "description": "Run the browser without a UI."
     },
     "maxTextLength": {
       "label": "Max text length",

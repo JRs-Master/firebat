@@ -3,7 +3,7 @@
   "type": "module",
   "scope": "system",
   "version": "1.0.0",
-  "description": "Headless Chromium: reads a page that static requests cannot (JS-rendered, search results), and photographs a page or inline HTML into a PNG — the HTML-to-image path, so a KaTeX formula, a chart or a styled card becomes an image for a video, a document or a page.",
+  "description": "Headless Chrome, drawing as a PC or as a phone: reads a page that static requests cannot (JS-rendered, search results), and photographs a page or inline HTML into a PNG — the HTML-to-image path, so a KaTeX formula, a chart or a styled card becomes an image for a video, a document or a page.",
   "tags": [
     "웹스크래핑",
     "스크래핑",
@@ -12,7 +12,6 @@
     "자바스크립트페이지",
     "동적페이지",
     "검색결과수집",
-    "playwright",
     "헤드리스브라우저",
     "페이지캡처",
     "스크린샷",
@@ -20,7 +19,10 @@
     "수식이미지",
     "LaTeX",
     "KaTeX",
-    "수식렌더링"
+    "수식렌더링",
+    "모바일화면",
+    "PC화면",
+    "반응형확인"
   ],
   "aliases": [
     "브라우저",
@@ -30,27 +32,21 @@
     "수식이미지"
   ],
   "runtime": "python",
+  "timeoutMs": 180000,
   "capability": "web-scrape",
   "providerType": "local",
-  "packages": [
-    {
-      "name": "playwright==1.59.1",
-      "heavy": true,
-      "estimatedSec": 600,
-      "postInstall": "python -m playwright install chromium"
-    }
-  ],
   "settings_fields": [
+    {
+      "key": "remote",
+      "type": "text",
+      "placeholder": "firebat-browser",
+      "defaultValue": "firebat-browser"
+    },
     {
       "key": "timeout",
       "type": "number",
       "placeholder": "30000",
       "defaultValue": 30000
-    },
-    {
-      "key": "headless",
-      "type": "toggle",
-      "defaultValue": true
     },
     {
       "key": "maxTextLength",
@@ -72,17 +68,26 @@
         "type": "string",
         "description": "Inline HTML to render instead of fetching a url — the browser has network, so a CDN <link>/<script> in it loads (KaTeX for a formula, ECharts for a plot). Pair with screenshot:true to get the picture back"
       },
+      "device": {
+        "type": "string",
+        "enum": [
+          "pc",
+          "mobile"
+        ],
+        "default": "pc",
+        "description": "Whose screen the site draws for: `pc` = a 1920x1080 desktop, `mobile` = an Android phone (412x915, touch, the site's mobile page)"
+      },
       "screenshot": {
         "type": "boolean",
         "description": "true = return a PNG of the page (or of `selector`) in the media store instead of its text. This is the HTML-to-image path: whatever a browser can draw becomes an image usable in a video layer, a document or a page"
       },
       "viewport": {
         "type": "string",
-        "description": "'WxH' render size, 16..4096 per side (default 1280x720). For a formula or a card, size it to the content and let the shot crop to `selector`"
+        "description": "'WxH' render size, 16..4096 per side (default = the device's own screen). For a formula or a card, size it to the content and let the shot crop to `selector`"
       },
       "scale": {
         "type": "number",
-        "description": "Device pixel ratio 1..4 (default 2) — 2 keeps text crisp when the image is scaled up in a video"
+        "description": "Device pixel ratio 1..4 (a pc picture defaults to 2, a phone to its own 2.625) — 2 keeps text crisp when the image is scaled up in a video"
       },
       "fullPage": {
         "type": "boolean",
@@ -181,6 +186,14 @@
       "scale": {
         "type": "number",
         "description": "screenshot path — the device pixel ratio actually used"
+      },
+      "device": {
+        "type": "string",
+        "description": "The device the page was drawn for"
+      },
+      "settled": {
+        "type": "boolean",
+        "description": "false = the page was still loading something (ads, sockets) when it was read"
       }
     },
     "additionalProperties": false
