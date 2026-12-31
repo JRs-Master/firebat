@@ -6,7 +6,7 @@
   "runtime": "python",
   "description": "Image and video requests for Muse, an outside generator: a request waits here, Muse takes it, makes the file and uploads it, and the file lands in the media store.",
   "aliases": ["뮤즈", "Muse"],
-  "tags": ["뮤즈", "이미지 요청", "영상 요청", "동영상 만들기", "이미지 만들기", "미디어 요청 큐"],
+  "tags": ["뮤즈", "뮤즈와 대화", "이미지 요청", "영상 요청", "동영상 만들기", "이미지 만들기", "미디어 요청 큐"],
   "capability": "image-generation",
   "providerType": "api",
   "capabilityAction": "imagine",
@@ -47,7 +47,7 @@
         "id": "get",
         "name": "뮤즈 요청 결과 보기",
         "domain": "미디어",
-        "description": "요청 번호 하나의 상태와, 다 됐으면 완성된 이미지 · 동영상 파일"
+        "description": "번호 하나의 결과 — 만들기 요청이면 상태와 완성된 이미지 · 동영상 파일, 뮤즈에게 물은 말이면 상태와 뮤즈의 답 · 첨부 파일"
       },
       {
         "id": "recent",
@@ -86,6 +86,13 @@
         "domain": "대화",
         "description": "뮤즈 대화창에서 뮤즈에게 보내는 말과 첨부 파일 — 뮤즈가 다음 확인 때 가져가 답한다",
         "uiOnly": true
+      },
+      {
+        "id": "ask",
+        "name": "뮤즈에게 묻기 · 일 맡기기 (AI용)",
+        "domain": "대화",
+        "description": "AI가 자기 이름으로 뮤즈에게 묻거나 자료 조사 · 수집을 맡긴다 — 뮤즈 대화창에 남고 뮤즈가 가져가 답한다. 돌려주는 것 = 말 번호",
+        "tags": ["뮤즈에게 물어보기", "자료 조사 맡기기", "데이터 수집 맡기기", "ask Muse", "delegate research"]
       },
       {
         "id": "attach",
@@ -128,7 +135,7 @@
     "properties": {
       "action": {
         "type": "string",
-        "description": "request = queue a new image or video; imagine = (framework) an image_gen call when Muse comes first in the image-generation order; get = one request by id; recent = latest requests; list = (the generator) take waiting requests; fail = (the generator) report a request it could not make; uploaded = (framework) a file arrived; status = waiting requests and messages; say = (screen) the owner's message to Muse; attach = (screen) upload addresses for the files say will carry; thread = the conversation with Muse; clear = (screen) empty the conversation; inbox = (Muse) take waiting messages with their files and upload slots; answer = (Muse) reply in the conversation; fail also takes a message id"
+        "description": "request = queue a new image or video; imagine = (framework) an image_gen call when Muse comes first in the image-generation order; get = one request or message by id; recent = latest requests; list = (the generator) take waiting requests; fail = (the generator) report a request it could not make; uploaded = (framework) a file arrived; status = waiting requests and messages; say = (screen) the owner's message to Muse; ask = the AI's own message to Muse, answered under get; attach = (screen) upload addresses for the files say will carry; thread = the conversation with Muse; clear = (screen) empty the conversation; inbox = (Muse) take waiting messages with their files and upload slots; answer = (Muse) reply in the conversation; fail also takes a message id"
       },
       "type": {
         "type": "string",
@@ -149,7 +156,7 @@
       },
       "id": {
         "type": "string",
-        "description": "[get, fail] request id, as request and list return it — fail also takes a message id from inbox"
+        "description": "[get, fail] request id, as request and list return it, or a message id — from ask for get, from inbox for fail"
       },
       "limit": {
         "type": "integer",
@@ -177,12 +184,17 @@
       },
       "text": {
         "type": "string",
-        "description": "[say, answer] the message — answer's is markdown"
+        "description": "[say, ask, answer] the message — answer's is markdown"
       },
       "files": {
         "type": "array",
         "items": { "type": "object" },
-        "description": "[say] media-store files sent with the message: [{url, name?, contentType?}]; [answer] uploaded files: [{slot, name?}], slots from the message's uploadSlots"
+        "description": "[say, ask] media-store files sent with the message: [{url, name?, contentType?}]; [answer] uploaded files: [{slot, name?}], slots from the message's uploadSlots"
+      },
+      "by": {
+        "type": "string",
+        "maxLength": 40,
+        "description": "[ask] the name of the AI that asks, e.g. Claude — shown in front of the message"
       },
       "to": {
         "type": "array",

@@ -8,7 +8,9 @@ polls without a key.
 The owner and Muse also talk here. The chat screen sends with `say` and reads with `thread`;
 Muse takes waiting messages with `inbox` (a lease, like `list`), uploads any files to the
 addresses that come with them and replies with `answer`. One conversation, one thread, which the
-owner can empty with `clear`.
+owner can empty with `clear`. Firebat's AI writes in the same thread with `ask` — its name stands in
+front of its words, so neither Muse nor the owner takes them for the owner's — and reads the answer
+with `get`.
 
 State: data/muse/requests.json and data/muse/talk.json (cwd = Firebat workspace root), guarded by
 one file lock.
@@ -40,6 +42,8 @@ KEEP_SECS = 30 * 24 * 3600
 # The conversation keeps this many messages; one message holds at most this many characters.
 TALK_KEEP = 500
 TALK_MAX_CHARS = 20000
+# The name an `ask` goes out under when the caller gives none.
+ASKER = "AI"
 # What the screen shows.
 THREAD_SHOWN = 200
 # A message Muse took is answered within this long or offered again (MAX_TAKES applies). A worker
@@ -247,7 +251,11 @@ def act_get(inp):
     rows = load()
     r = next((x for x in rows if x["id"] == rid), None)
     if not r:
-        return out(False, error=f"no request {rid!r} — recent lists the latest ids")
+        msgs = load_talk()["messages"]
+        said = next((x for x in msgs if x["id"] == rid and x["who"] == "owner"), None)
+        if said:
+            return out(True, asked(said, msgs))
+        return out(False, error=f"no request or message {rid!r} — recent lists the latest requests, thread the conversation")
     # data.media makes Firebat show the file (image or video) as a card in the answer.
     out(True, view(r, full=True))
 
@@ -386,13 +394,16 @@ def file_view(f):
 
 
 def message_view(m, owner_word="owner", muse_word="muse"):
-    v = {"id": m["id"], "from": owner_word if m["who"] == "owner" else muse_word, "text": m["text"], "at": iso(m["at"])}
+    text = f"[{m['by']}] {m['text']}" if m.get("by") else m["text"]
+    v = {"id": m["id"], "from": owner_word if m["who"] == "owner" else muse_word, "text": text, "at": iso(m["at"])}
+    if m.get("by"):
+        v["by"] = m["by"]
     if m.get("files"):
         v["files"] = [file_view(f) for f in m["files"]]
     return v
 
 
-def act_say(inp):
+def act_say(inp, by=None):
     """The owner's message from the chat screen; files are media-store files already uploaded."""
     text = talk_text(inp)
     files = []
@@ -408,11 +419,40 @@ def act_say(inp):
         t = load_talk()
         m = new_message("owner", text, time.time())
         m.update({"status": "waiting", "takes": 0})
+        if by:
+            m["by"] = by
         if files:
             m["files"] = files
         t["messages"].append(m)
         save_talk(t)
-    out(True, {"id": m["id"]})
+    data = {"id": m["id"]}
+    if by:
+        data.update({"status": "waiting", "next": f"Muse answers in its own time, usually minutes. get {{id: {m['id']}}} gives the answer."})
+    out(True, data)
+
+
+def act_ask(inp):
+    """A message from Firebat's AI, under its own name. It waits and is answered like the owner's."""
+    by = " ".join(str(inp.get("by") or "").replace("[", " ").replace("]", " ").split())[:40]
+    act_say(inp, by or ASKER)
+
+
+def asked(m, msgs):
+    """One message with every answer Muse gave it — an interim answer and the one after it both count."""
+    rows = {r["id"]: r for r in load()}
+    v = message_view(m)
+    v["status"] = m.get("status", "done")
+    if m.get("error"):
+        v["error"] = m["error"]
+    v["answers"] = []
+    for a in msgs:
+        if m["id"] in (a.get("to") or []):
+            av = message_view(a)
+            made = [attachment(rows[rid]) for rid in a.get("requests", []) if rid in rows]
+            if made:
+                av["attachments"] = made
+            v["answers"].append(av)
+    return v
 
 
 def act_attach(inp):
@@ -616,6 +656,7 @@ ACTIONS = {
     "uploaded": act_uploaded,
     "status": act_status,
     "say": act_say,
+    "ask": act_ask,
     "attach": act_attach,
     "thread": act_thread,
     "clear": act_clear,
