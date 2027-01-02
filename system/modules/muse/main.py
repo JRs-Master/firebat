@@ -455,15 +455,19 @@ def asked(m, msgs):
     return v
 
 
+ATTACH_NEXT = ("POST each file's bytes to its address in uploadUrls with its own Content-Type; the reply gives the file's url. "
+               "Then ask with files: [{url, name}].")
+
+
 def act_attach(inp):
-    """Upload addresses for files the owner is about to send with a message (the chat screen)."""
+    """Upload addresses for files that go with a message — the owner's from the chat screen, or the AI's `ask`."""
     try:
         count = max(1, min(int(inp.get("count") or 1), ATTACH_MAX))
     except (TypeError, ValueError):
         count = 1
     base = "a" + time.strftime("%Y%m%d%H%M%S", time.gmtime()) + secrets.token_hex(2)
     slots = [f"{base}-f{i}" for i in range(1, count + 1)]
-    out(True, {"slots": slots, "_uploadSlots": [{"slot": s, "ttlSec": ATTACH_TTL} for s in slots]})
+    out(True, {"slots": slots, "next": ATTACH_NEXT, "_uploadSlots": [{"slot": s, "ttlSec": ATTACH_TTL} for s in slots]})
 
 
 def attachment(r):
